@@ -28,8 +28,12 @@ data class SleepAlarmState(
     val snoozeMinutes: Int = DEFAULT_SNOOZE_MINUTES,
     val bedtimeReminderEnabled: Boolean = false,
     val bedtimeReminderHour: Int = DEFAULT_BEDTIME_REMINDER_HOUR,
-    val bedtimeReminderMinute: Int = DEFAULT_BEDTIME_REMINDER_MINUTE
+    val bedtimeReminderMinute: Int = DEFAULT_BEDTIME_REMINDER_MINUTE,
+    val smartWakeWindowMinutes: Int = DEFAULT_SMART_WAKE_WINDOW_MINUTES
 ) {
+    val isSmartWakeEnabled: Boolean
+        get() = smartWakeWindowMinutes > 0
+
     val targetDuration: Duration
         get() = Duration.ofMinutes(targetDurationMinutes.toLong())
 
@@ -61,6 +65,8 @@ data class SleepAlarmState(
         const val DEFAULT_NAP_BUFFER_MINUTES = 30
         const val DEFAULT_BEDTIME_REMINDER_HOUR = 22
         const val DEFAULT_BEDTIME_REMINDER_MINUTE = 30
+        const val DEFAULT_SMART_WAKE_WINDOW_MINUTES = 0
+        val SMART_WAKE_OPTIONS = listOf(0, 15, 20, 30)
         const val DURATION_STEP_MINUTES = 15
         const val MIN_DURATION_MINUTES = 60
         const val MAX_DURATION_MINUTES = 720

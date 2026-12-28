@@ -8,6 +8,8 @@ interface AlarmScheduling {
     fun triggerAlarmImmediately()
     fun schedulePreAlarm(triggerAt: Instant)
     fun cancelPreAlarm()
+    fun scheduleSmartWakeWindow(windowStart: Instant, deadline: Instant)
+    fun cancelSmartWakeWindow()
     fun scheduleBedtimeReminder(triggerAt: Instant)
     fun cancelBedtimeReminder()
 }

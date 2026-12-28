@@ -188,4 +188,39 @@ class WakeUpTimeCalculatorTest {
         assertEquals(450, calculator.calculateAverageSleptMinutes(entries))
         assertEquals(null, calculator.calculateAverageSleptMinutes(emptyList()))
     }
+
+    @Test
+    fun smartWakeWindowStart_returnsNullWhenDisabled() {
+        val day1 = LocalDate.of(2026, 12, 28)
+        val day2 = day1.plusDays(1)
+        val calculator = calculatorAt(day1, LocalTime.of(23, 0))
+
+        assertEquals(
+            null,
+            calculator.calculateSmartWakeWindowStart(instantAt(day2, LocalTime.of(7, 0)), windowMinutes = 0)
+        )
+    }
+
+    @Test
+    fun smartWakeWindowStart_returnsWindowBeforeWakeUpWhenInFuture() {
+        val day1 = LocalDate.of(2026, 12, 28)
+        val day2 = day1.plusDays(1)
+        val calculator = calculatorAt(day1, LocalTime.of(23, 0))
+
+        assertEquals(
+            instantAt(day2, LocalTime.of(6, 40)),
+            calculator.calculateSmartWakeWindowStart(instantAt(day2, LocalTime.of(7, 0)), windowMinutes = 20)
+        )
+    }
+
+    @Test
+    fun smartWakeWindowStart_returnsNullWhenTooClose() {
+        val day2 = LocalDate.of(2026, 12, 29)
+        val calculator = calculatorAt(day2, LocalTime.of(6, 45))
+
+        assertEquals(
+            null,
+            calculator.calculateSmartWakeWindowStart(instantAt(day2, LocalTime.of(7, 0)), windowMinutes = 20)
+        )
+    }
 }

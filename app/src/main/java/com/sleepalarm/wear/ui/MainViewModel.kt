@@ -133,6 +133,15 @@ class MainViewModel(
         }
     }
 
+    fun cycleSmartWakeWindowMinutes() {
+        viewModelScope.launch {
+            val current = uiState.value.smartWakeWindowMinutes
+            val options = SleepAlarmState.SMART_WAKE_OPTIONS
+            val nextIndex = (options.indexOf(current) + 1) % options.size
+            appContainer.repository.updateSmartWakeWindowMinutes(options[nextIndex])
+        }
+    }
+
     fun clearHistory() {
         viewModelScope.launch {
             appContainer.repository.clearHistory()

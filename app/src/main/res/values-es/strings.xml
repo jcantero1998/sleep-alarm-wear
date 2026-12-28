@@ -88,4 +88,9 @@
     <string name="warning_alarm_volume_muted">Volumen de alarma en 0 (toca para subir)</string>
     <string name="warning_alarm_volume_muted_short">Volumen de alarma en 0</string>
     <string name="history_detected_delay_format">Detectado tras +%1$dm</string>
+    <string name="setting_smart_wake_off">Ventana inteligente: No</string>
+    <string name="setting_smart_wake_format">Ventana inteligente: %1$d min</string>
+    <string name="smart_wake_channel_name">Ventana inteligente</string>
+    <string name="smart_wake_notification_title">Ventana inteligente activa</string>
+    <string name="smart_wake_notification_text_format">Buscando sueño ligero hasta las %1$s</string>
 </resources>

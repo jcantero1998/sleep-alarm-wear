@@ -8,7 +8,9 @@ import androidx.core.content.ContextCompat
 import com.sleepalarm.wear.receiver.AlarmTriggerReceiver
 import com.sleepalarm.wear.receiver.BedtimeReminderReceiver
 import com.sleepalarm.wear.receiver.PreAlarmReceiver
+import com.sleepalarm.wear.receiver.SmartWakeWindowReceiver
 import com.sleepalarm.wear.service.AlarmRingingService
+import com.sleepalarm.wear.service.SmartWakeWindowService
 import com.sleepalarm.wear.ui.MainActivity
 import java.time.Instant
 
@@ -60,6 +62,7 @@ class AlarmScheduler(private val context: Context) : AlarmScheduling {
     override fun triggerAlarmImmediately() {
         cancelAlarm()
         cancelPreAlarm()
+        cancelSmartWakeWindow()
         ContextCompat.startForegroundService(
             appContext,
             AlarmRingingService.createStartIntent(appContext)
@@ -98,6 +101,41 @@ class AlarmScheduler(private val context: Context) : AlarmScheduling {
             existing.cancel()
         }
         PreAlarmReceiver.dismissNotification(appContext)
+    }
+
+    override fun scheduleSmartWakeWindow(windowStart: Instant, deadline: Instant) {
+        val intent = Intent(appContext, SmartWakeWindowReceiver::class.java).apply {
+            action = SmartWakeWindowReceiver.ACTION_SMART_WAKE_START
+            putExtra(SmartWakeWindowReceiver.EXTRA_DEADLINE_EPOCH_MILLIS, deadline.toEpochMilli())
+        }
+        val pendingIntent = PendingIntent.getBroadcast(
+            appContext,
+            REQUEST_CODE_SMART_WAKE,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        alarmManager.setExactAndAllowWhileIdle(
+            AlarmManager.RTC_WAKEUP,
+            windowStart.toEpochMilli(),
+            pendingIntent
+        )
+    }
+
+    override fun cancelSmartWakeWindow() {
+        val intent = Intent(appContext, SmartWakeWindowReceiver::class.java).apply {
+            action = SmartWakeWindowReceiver.ACTION_SMART_WAKE_START
+        }
+        val existing = PendingIntent.getBroadcast(
+            appContext,
+            REQUEST_CODE_SMART_WAKE,
+            intent,
+            PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE
+        )
+        if (existing != null) {
+            alarmManager.cancel(existing)
+            existing.cancel()
+        }
+        appContext.stopService(SmartWakeWindowService.createStopIntent(appContext))
     }
 
     override fun scheduleBedtimeReminder(triggerAt: Instant) {
@@ -140,5 +178,6 @@ class AlarmScheduler(private val context: Context) : AlarmScheduling {
         private const val REQUEST_CODE_SHOW_APP = 1002
         private const val REQUEST_CODE_BEDTIME_REMINDER = 1003
         private const val REQUEST_CODE_PRE_ALARM = 1004
+        private const val REQUEST_CODE_SMART_WAKE = 1005
     }
 }

@@ -104,7 +104,9 @@ class SleepAlarmRepository(context: Context) : SleepAlarmStore {
             bedtimeReminderHour = prefs[KEY_BEDTIME_REMINDER_HOUR]
                 ?: SleepAlarmState.DEFAULT_BEDTIME_REMINDER_HOUR,
             bedtimeReminderMinute = prefs[KEY_BEDTIME_REMINDER_MINUTE]
-                ?: SleepAlarmState.DEFAULT_BEDTIME_REMINDER_MINUTE
+                ?: SleepAlarmState.DEFAULT_BEDTIME_REMINDER_MINUTE,
+            smartWakeWindowMinutes = prefs[KEY_SMART_WAKE_WINDOW_MINUTES]
+                ?: SleepAlarmState.DEFAULT_SMART_WAKE_WINDOW_MINUTES
         )
     }
 
@@ -220,6 +222,17 @@ class SleepAlarmRepository(context: Context) : SleepAlarmStore {
         }
     }
 
+    override suspend fun updateSmartWakeWindowMinutes(minutes: Int) {
+        val safeMinutes = if (minutes in SleepAlarmState.SMART_WAKE_OPTIONS) {
+            minutes
+        } else {
+            SleepAlarmState.DEFAULT_SMART_WAKE_WINDOW_MINUTES
+        }
+        dataStore.edit { prefs ->
+            prefs[KEY_SMART_WAKE_WINDOW_MINUTES] = safeMinutes
+        }
+    }
+
     override suspend fun saveArmed(fallbackInstant: Instant) {
         dataStore.edit { prefs ->
             prefs[KEY_STATUS] = AlarmStatus.ARMED.name
@@ -320,6 +333,7 @@ class SleepAlarmRepository(context: Context) : SleepAlarmStore {
         val KEY_BEDTIME_REMINDER_ENABLED = booleanPreferencesKey("bedtime_reminder_enabled")
         val KEY_BEDTIME_REMINDER_HOUR = intPreferencesKey("bedtime_reminder_hour")
         val KEY_BEDTIME_REMINDER_MINUTE = intPreferencesKey("bedtime_reminder_minute")
+        val KEY_SMART_WAKE_WINDOW_MINUTES = intPreferencesKey("smart_wake_window_minutes")
         val KEY_SLEEP_HISTORY = stringPreferencesKey("sleep_history_v1")
     }
 }

@@ -328,6 +328,79 @@ class SleepAlarmCoordinatorTest {
         assertEquals(1, f.scheduler.cancelPreAlarmCalls)
     }
 
+    @Test
+    fun armAlarm_whenSmartWakeDisabledByDefault_doesNotScheduleSmartWake() = runTest {
+        val f = buildFixture(now = instantAt(day1, LocalTime.of(23, 0)))
+
+        f.coordinator.armAlarm()
+
+        assertTrue(f.scheduler.smartWakeWindows.isEmpty())
+        assertEquals(1, f.scheduler.cancelSmartWakeCalls)
+    }
+
+    @Test
+    fun smartWakeWindow_scheduledOnArmUpdatedOnSleepDetectedRestoredAndCancelled() = runTest {
+        val f = buildFixture(
+            now = instantAt(day1, LocalTime.of(23, 0)),
+            initialState = SleepAlarmState(
+                targetDurationMinutes = 480,
+                smartWakeWindowMinutes = 20
+            )
+        )
+
+        f.coordinator.armAlarm()
+        val fallback = instantAt(day2, LocalTime.of(7, 30))
+        assertEquals(listOf(instantAt(day2, LocalTime.of(7, 10)) to fallback), f.scheduler.smartWakeWindows)
+
+        val sleepStart = instantAt(day1, LocalTime.of(23, 0))
+        f.coordinator.onSleepDetected(sleepStart)
+        val wakeUp = instantAt(day2, LocalTime.of(7, 0))
+        assertEquals(instantAt(day2, LocalTime.of(6, 40)) to wakeUp, f.scheduler.smartWakeWindows.last())
+
+        f.coordinator.restoreAfterBoot()
+        assertEquals(3, f.scheduler.smartWakeWindows.size)
+        assertEquals(instantAt(day2, LocalTime.of(6, 40)) to wakeUp, f.scheduler.smartWakeWindows.last())
+
+        f.coordinator.cancelAlarm()
+        assertTrue(f.scheduler.cancelSmartWakeCalls >= 1)
+    }
+
+    @Test
+    fun armNap_andSnooze_cancelSmartWakeWindow() = runTest {
+        val f = buildFixture(
+            now = instantAt(day1, LocalTime.of(15, 0)),
+            initialState = SleepAlarmState(smartWakeWindowMinutes = 20)
+        )
+
+        f.coordinator.armNap(napMinutes = 30)
+        assertEquals(1, f.scheduler.cancelSmartWakeCalls)
+        assertTrue(f.scheduler.smartWakeWindows.isEmpty())
+
+        f.coordinator.snoozeRingingAlarm()
+        assertEquals(2, f.scheduler.cancelSmartWakeCalls)
+    }
+
+    @Test
+    fun onSmartWakeTriggered_triggersOnlyWhenAlarmActive() = runTest {
+        val idleFixture = buildFixture(
+            now = instantAt(day2, LocalTime.of(6, 45)),
+            initialState = SleepAlarmState(status = AlarmStatus.IDLE, smartWakeWindowMinutes = 20)
+        )
+        idleFixture.coordinator.onSmartWakeTriggered()
+        assertEquals(0, idleFixture.scheduler.immediateTriggers)
+
+        val activeFixture = buildFixture(
+            now = instantAt(day2, LocalTime.of(6, 45)),
+            initialState = SleepAlarmState(
+                status = AlarmStatus.SLEEP_DETECTED,
+                smartWakeWindowMinutes = 20,
+                finalWakeUpInstant = instantAt(day2, LocalTime.of(7, 0))
+            )
+        )
+        activeFixture.coordinator.onSmartWakeTriggered()
+        assertEquals(1, activeFixture.scheduler.immediateTriggers)
+    }
+
     private data class Fixture(
         val coordinator: SleepAlarmCoordinator,
         val store: FakeSleepAlarmStore,
@@ -384,6 +457,10 @@ class SleepAlarmCoordinatorTest {
                 bedtimeReminderHour = hour,
                 bedtimeReminderMinute = minute
             )
+        }
+
+        override suspend fun updateSmartWakeWindowMinutes(minutes: Int) {
+            stateFlow.value = stateFlow.value.copy(smartWakeWindowMinutes = minutes)
         }
 
         override suspend fun saveArmed(fallbackInstant: Instant) {
@@ -449,9 +526,11 @@ class SleepAlarmCoordinatorTest {
     private class FakeAlarmScheduler : AlarmScheduling {
         val scheduled = mutableListOf<Instant>()
         val preAlarms = mutableListOf<Instant>()
+        val smartWakeWindows = mutableListOf<Pair<Instant, Instant>>()
         val bedtimeReminders = mutableListOf<Instant>()
         var cancelCalls = 0
         var cancelPreAlarmCalls = 0
+        var cancelSmartWakeCalls = 0
         var cancelReminderCalls = 0
         var immediateTriggers = 0
 
@@ -473,6 +552,14 @@ class SleepAlarmCoordinatorTest {
 
         override fun cancelPreAlarm() {
             cancelPreAlarmCalls++
+        }
+
+        override fun scheduleSmartWakeWindow(windowStart: Instant, deadline: Instant) {
+            smartWakeWindows.add(windowStart to deadline)
+        }
+
+        override fun cancelSmartWakeWindow() {
+            cancelSmartWakeCalls++
         }
 
         override fun scheduleBedtimeReminder(triggerAt: Instant) {

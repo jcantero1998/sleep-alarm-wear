@@ -27,6 +27,7 @@ class SleepAlarmCoordinator(
 
         alarmScheduler.scheduleAlarm(fallbackInstant)
         scheduleOrCancelPreAlarm(fallbackInstant)
+        scheduleOrCancelSmartWakeWindow(fallbackInstant, currentState.copy(isNapMode = false))
         store.saveArmed(fallbackInstant)
 
         val result = sleepMonitorManager.registerSleepListener()
@@ -41,6 +42,7 @@ class SleepAlarmCoordinator(
         val fallbackInstant = calculator.calculateNapFallbackInstant(napMinutes, bufferMinutes)
         alarmScheduler.scheduleAlarm(fallbackInstant)
         scheduleOrCancelPreAlarm(fallbackInstant)
+        alarmScheduler.cancelSmartWakeWindow()
         store.saveArmedNap(napMinutes, fallbackInstant)
 
         val result = sleepMonitorManager.registerSleepListener()
@@ -77,17 +79,28 @@ class SleepAlarmCoordinator(
 
         if (calculation.shouldTriggerImmediately) {
             alarmScheduler.cancelPreAlarm()
+            alarmScheduler.cancelSmartWakeWindow()
             alarmScheduler.triggerAlarmImmediately()
         } else {
             alarmScheduler.scheduleAlarm(calculation.finalWakeUp)
             scheduleOrCancelPreAlarm(calculation.finalWakeUp)
+            scheduleOrCancelSmartWakeWindow(calculation.finalWakeUp, currentState)
         }
         surfaceUpdater.requestUpdate()
+    }
+
+    suspend fun onSmartWakeTriggered() = mutex.withLock {
+        val currentState = store.getCurrentState()
+        if (currentState.status == AlarmStatus.IDLE) {
+            return@withLock
+        }
+        alarmScheduler.triggerAlarmImmediately()
     }
 
     suspend fun cancelAlarm() = mutex.withLock {
         alarmScheduler.cancelAlarm()
         alarmScheduler.cancelPreAlarm()
+        alarmScheduler.cancelSmartWakeWindow()
         sleepMonitorManager.unregisterSleepListener()
         store.resetToIdle()
         surfaceUpdater.requestUpdate()
@@ -121,6 +134,7 @@ class SleepAlarmCoordinator(
         }
         alarmScheduler.cancelAlarm()
         alarmScheduler.cancelPreAlarm()
+        alarmScheduler.cancelSmartWakeWindow()
         sleepMonitorManager.unregisterSleepListener()
         store.resetToIdle()
         surfaceUpdater.requestUpdate()
@@ -133,6 +147,7 @@ class SleepAlarmCoordinator(
         store.saveSnoozed(snoozeInstant)
         alarmScheduler.scheduleAlarm(snoozeInstant)
         scheduleOrCancelPreAlarm(snoozeInstant)
+        alarmScheduler.cancelSmartWakeWindow()
         surfaceUpdater.requestUpdate()
     }
 
@@ -169,6 +184,22 @@ class SleepAlarmCoordinator(
         }
     }
 
+    private fun scheduleOrCancelSmartWakeWindow(wakeUpInstant: Instant, state: SleepAlarmState) {
+        if (state.isNapMode || !state.isSmartWakeEnabled) {
+            alarmScheduler.cancelSmartWakeWindow()
+            return
+        }
+        val windowStart = calculator.calculateSmartWakeWindowStart(
+            wakeUpInstant = wakeUpInstant,
+            windowMinutes = state.smartWakeWindowMinutes
+        )
+        if (windowStart != null) {
+            alarmScheduler.scheduleSmartWakeWindow(windowStart, wakeUpInstant)
+        } else {
+            alarmScheduler.cancelSmartWakeWindow()
+        }
+    }
+
     suspend fun restoreAfterBoot() = mutex.withLock {
         val currentState = store.getCurrentState()
         val now = clock.instant()
@@ -180,14 +211,17 @@ class SleepAlarmCoordinator(
                 val fallbackInstant = currentState.fallbackInstant
                 if (fallbackInstant == null) {
                     alarmScheduler.cancelPreAlarm()
+                    alarmScheduler.cancelSmartWakeWindow()
                     store.resetToIdle()
                 } else if (!fallbackInstant.isAfter(now)) {
                     alarmScheduler.cancelPreAlarm()
+                    alarmScheduler.cancelSmartWakeWindow()
                     sleepMonitorManager.unregisterSleepListener()
                     alarmScheduler.triggerAlarmImmediately()
                 } else {
                     alarmScheduler.scheduleAlarm(fallbackInstant)
                     scheduleOrCancelPreAlarm(fallbackInstant)
+                    scheduleOrCancelSmartWakeWindow(fallbackInstant, currentState)
                     sleepMonitorManager.registerSleepListener()
                 }
                 surfaceUpdater.requestUpdate()
@@ -197,13 +231,16 @@ class SleepAlarmCoordinator(
                 val finalWakeUp = currentState.finalWakeUpInstant
                 if (finalWakeUp == null) {
                     alarmScheduler.cancelPreAlarm()
+                    alarmScheduler.cancelSmartWakeWindow()
                     store.resetToIdle()
                 } else if (!finalWakeUp.isAfter(now)) {
                     alarmScheduler.cancelPreAlarm()
+                    alarmScheduler.cancelSmartWakeWindow()
                     alarmScheduler.triggerAlarmImmediately()
                 } else {
                     alarmScheduler.scheduleAlarm(finalWakeUp)
                     scheduleOrCancelPreAlarm(finalWakeUp)
+                    scheduleOrCancelSmartWakeWindow(finalWakeUp, currentState)
                 }
                 surfaceUpdater.requestUpdate()
             }

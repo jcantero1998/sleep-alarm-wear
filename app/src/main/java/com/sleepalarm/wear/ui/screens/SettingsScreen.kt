@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.NotificationsNone
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -53,6 +54,7 @@ fun SettingsScreen(
     state: SleepAlarmState,
     onCycleSnooze: () -> Unit,
     onCycleVibration: () -> Unit,
+    onCycleSmartWake: () -> Unit,
     onToggleGentleWakeUp: (Boolean) -> Unit,
     onToggleVibrateOnly: (Boolean) -> Unit,
     onToggleBedtimeReminder: (Boolean) -> Unit,
@@ -144,6 +146,48 @@ fun SettingsScreen(
                                 text = stringResource(R.string.setting_vibration_format, vibrationLabel),
                                 style = MaterialTheme.typography.labelMedium,
                                 maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    )
+                }
+
+                item {
+                    val smartWakeEnabled = state.isSmartWakeEnabled
+                    val smartWakeLabel = if (smartWakeEnabled) {
+                        stringResource(R.string.setting_smart_wake_format, state.smartWakeWindowMinutes)
+                    } else {
+                        stringResource(R.string.setting_smart_wake_off)
+                    }
+                    FilledTonalButton(
+                        onClick = onCycleSmartWake,
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(20.dp),
+                        colors = ButtonDefaults.filledTonalButtonColors(
+                            containerColor = if (smartWakeEnabled) {
+                                MaterialTheme.colorScheme.primaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.surfaceContainer
+                            },
+                            contentColor = if (smartWakeEnabled) {
+                                MaterialTheme.colorScheme.onPrimaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.onSurface
+                            },
+                            iconColor = MaterialTheme.colorScheme.primary
+                        ),
+                        icon = {
+                            Icon(
+                                imageVector = Icons.Rounded.AutoAwesome,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        },
+                        label = {
+                            Text(
+                                text = smartWakeLabel,
+                                style = MaterialTheme.typography.labelMedium,
+                                maxLines = 2,
                                 overflow = TextOverflow.Ellipsis
                             )
                         }

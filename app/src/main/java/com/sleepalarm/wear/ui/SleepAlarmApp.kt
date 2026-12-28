@@ -100,6 +100,7 @@ fun SleepAlarmApp(
             state = state,
             onCycleSnooze = viewModel::cycleSnoozeMinutes,
             onCycleVibration = viewModel::cycleVibrationPattern,
+            onCycleSmartWake = viewModel::cycleSmartWakeWindowMinutes,
             onToggleGentleWakeUp = viewModel::setGentleWakeUp,
             onToggleVibrateOnly = viewModel::setVibrateOnly,
             onToggleBedtimeReminder = viewModel::setBedtimeReminderEnabled,

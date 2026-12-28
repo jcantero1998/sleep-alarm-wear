@@ -80,6 +80,16 @@ class WakeUpTimeCalculator(
         return candidate.takeIf { it.isAfter(now.plus(Duration.ofMinutes(1))) }
     }
 
+    fun calculateSmartWakeWindowStart(
+        wakeUpInstant: Instant,
+        windowMinutes: Int,
+        now: Instant = clock.instant()
+    ): Instant? {
+        if (windowMinutes <= 0) return null
+        val candidate = wakeUpInstant.minus(Duration.ofMinutes(windowMinutes.toLong()))
+        return candidate.takeIf { it.isAfter(now.plus(Duration.ofMinutes(1))) }
+    }
+
     fun calculateAverageSleptMinutes(entries: List<SleepHistoryEntry>): Int? {
         val values = entries.mapNotNull { it.sleptMinutes }
         if (values.isEmpty()) return null

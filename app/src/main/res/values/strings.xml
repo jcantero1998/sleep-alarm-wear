@@ -88,4 +88,9 @@
     <string name="warning_alarm_volume_muted">Alarm volume is 0 (tap to adjust)</string>
     <string name="warning_alarm_volume_muted_short">Alarm volume is 0</string>
     <string name="history_detected_delay_format">Detected after +%1$dm</string>
+    <string name="setting_smart_wake_off">Smart window: Off</string>
+    <string name="setting_smart_wake_format">Smart window: %1$d min</string>
+    <string name="smart_wake_channel_name">Smart wake-up window</string>
+    <string name="smart_wake_notification_title">Smart wake-up active</string>
+    <string name="smart_wake_notification_text_format">Looking for light sleep until %1$s</string>
 </resources>
