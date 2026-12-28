@@ -1,0 +1,144 @@
+package com.sleepalarm.wear.alarm
+
+import android.app.AlarmManager
+import android.app.PendingIntent
+import android.content.Context
+import android.content.Intent
+import androidx.core.content.ContextCompat
+import com.sleepalarm.wear.receiver.AlarmTriggerReceiver
+import com.sleepalarm.wear.receiver.BedtimeReminderReceiver
+import com.sleepalarm.wear.receiver.PreAlarmReceiver
+import com.sleepalarm.wear.service.AlarmRingingService
+import com.sleepalarm.wear.ui.MainActivity
+import java.time.Instant
+
+class AlarmScheduler(private val context: Context) : AlarmScheduling {
+    private val appContext = context.applicationContext
+    private val alarmManager = appContext.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+
+    override fun scheduleAlarm(triggerAt: Instant) {
+        val triggerIntent = Intent(appContext, AlarmTriggerReceiver::class.java).apply {
+            action = ACTION_ALARM_TRIGGERED
+        }
+        val alarmPendingIntent = PendingIntent.getBroadcast(
+            appContext,
+            REQUEST_CODE_ALARM,
+            triggerIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val showIntent = Intent(appContext, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
+        }
+        val showPendingIntent = PendingIntent.getActivity(
+            appContext,
+            REQUEST_CODE_SHOW_APP,
+            showIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val info = AlarmManager.AlarmClockInfo(triggerAt.toEpochMilli(), showPendingIntent)
+        alarmManager.setAlarmClock(info, alarmPendingIntent)
+    }
+
+    override fun cancelAlarm() {
+        val triggerIntent = Intent(appContext, AlarmTriggerReceiver::class.java).apply {
+            action = ACTION_ALARM_TRIGGERED
+        }
+        val existing = PendingIntent.getBroadcast(
+            appContext,
+            REQUEST_CODE_ALARM,
+            triggerIntent,
+            PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE
+        )
+        if (existing != null) {
+            alarmManager.cancel(existing)
+            existing.cancel()
+        }
+    }
+
+    override fun triggerAlarmImmediately() {
+        cancelAlarm()
+        cancelPreAlarm()
+        ContextCompat.startForegroundService(
+            appContext,
+            AlarmRingingService.createStartIntent(appContext)
+        )
+    }
+
+    override fun schedulePreAlarm(triggerAt: Instant) {
+        val intent = Intent(appContext, PreAlarmReceiver::class.java).apply {
+            action = PreAlarmReceiver.ACTION_PRE_ALARM_SHOW
+        }
+        val pendingIntent = PendingIntent.getBroadcast(
+            appContext,
+            REQUEST_CODE_PRE_ALARM,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        alarmManager.setAndAllowWhileIdle(
+            AlarmManager.RTC_WAKEUP,
+            triggerAt.toEpochMilli(),
+            pendingIntent
+        )
+    }
+
+    override fun cancelPreAlarm() {
+        val intent = Intent(appContext, PreAlarmReceiver::class.java).apply {
+            action = PreAlarmReceiver.ACTION_PRE_ALARM_SHOW
+        }
+        val existing = PendingIntent.getBroadcast(
+            appContext,
+            REQUEST_CODE_PRE_ALARM,
+            intent,
+            PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE
+        )
+        if (existing != null) {
+            alarmManager.cancel(existing)
+            existing.cancel()
+        }
+        PreAlarmReceiver.dismissNotification(appContext)
+    }
+
+    override fun scheduleBedtimeReminder(triggerAt: Instant) {
+        val intent = Intent(appContext, BedtimeReminderReceiver::class.java).apply {
+            action = ACTION_BEDTIME_REMINDER
+        }
+        val pendingIntent = PendingIntent.getBroadcast(
+            appContext,
+            REQUEST_CODE_BEDTIME_REMINDER,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        alarmManager.setAndAllowWhileIdle(
+            AlarmManager.RTC_WAKEUP,
+            triggerAt.toEpochMilli(),
+            pendingIntent
+        )
+    }
+
+    override fun cancelBedtimeReminder() {
+        val intent = Intent(appContext, BedtimeReminderReceiver::class.java).apply {
+            action = ACTION_BEDTIME_REMINDER
+        }
+        val existing = PendingIntent.getBroadcast(
+            appContext,
+            REQUEST_CODE_BEDTIME_REMINDER,
+            intent,
+            PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE
+        )
+        if (existing != null) {
+            alarmManager.cancel(existing)
+            existing.cancel()
+        }
+    }
+
+    companion object {
+        const val ACTION_ALARM_TRIGGERED = "com.sleepalarm.wear.ACTION_ALARM_TRIGGERED"
+        const val ACTION_BEDTIME_REMINDER = "com.sleepalarm.wear.ACTION_BEDTIME_REMINDER"
+        private const val REQUEST_CODE_ALARM = 1001
+        private const val REQUEST_CODE_SHOW_APP = 1002
+        private const val REQUEST_CODE_BEDTIME_REMINDER = 1003
+        private const val REQUEST_CODE_PRE_ALARM = 1004
+    }
+}

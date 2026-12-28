@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="192dp"
+    android:height="192dp"
+    android:viewportWidth="192"
+    android:viewportHeight="192">
+    <!-- Circular dark OLED watch canvas -->
+    <path android:pathData="M96,0 A96,96 0 1,1 95.99,0 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:centerX="96"
+                android:centerY="42"
+                android:gradientRadius="128"
+                android:type="radial">
+                <item
+                    android:color="#FF1E2955"
+                    android:offset="0" />
+                <item
+                    android:color="#FF000000"
+                    android:offset="0.72" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Header bar placeholder ("SleepAlarm") -->
+    <path
+        android:fillColor="#FFB8C8FF"
+        android:pathData="M62,38 h68 a4,4 0 0,1 0,8 h-68 a4,4 0 0,1 0,-8 Z" />
+
+    <!-- Central glowing time card ("07:30") -->
+    <path
+        android:fillColor="#FF181C28"
+        android:pathData="M48,66 h96 a22,22 0 0,1 0,44 h-96 a22,22 0 0,1 0,-44 Z" />
+    <path
+        android:fillColor="#FFC7D4FF"
+        android:pathData="M64,82 h64 a6,6 0 0,1 0,12 h-64 a6,6 0 0,1 0,-12 Z" />
+
+    <!-- Secondary limit indicator bar -->
+    <path
+        android:fillColor="#FFFFD180"
+        android:pathData="M70,120 h52 a3.5,3.5 0 0,1 0,7 h-52 a3.5,3.5 0 0,1 0,-7 Z" />
+
+    <!-- Bottom primary action pill -->
+    <path
+        android:fillColor="#FFB8C8FF"
+        android:pathData="M56,144 h80 a15,15 0 0,1 0,30 h-80 a15,15 0 0,1 0,-30 Z" />
+    <path
+        android:fillColor="#FF132357"
+        android:pathData="M74,155 h44 a4,4 0 0,1 0,8 h-44 a4,4 0 0,1 0,-8 Z" />
+</vector>
