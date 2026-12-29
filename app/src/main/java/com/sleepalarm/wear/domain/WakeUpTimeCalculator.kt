@@ -90,6 +90,18 @@ class WakeUpTimeCalculator(
         return candidate.takeIf { it.isAfter(now.plus(Duration.ofMinutes(1))) }
     }
 
+    fun calculateNextSleepFlushInstant(
+        fallbackInstant: Instant,
+        isNapMode: Boolean = false,
+        now: Instant = clock.instant()
+    ): Instant? {
+        val interval = if (isNapMode) Duration.ofMinutes(10) else Duration.ofMinutes(30)
+        val safetyMargin = if (isNapMode) Duration.ofMinutes(2) else Duration.ofMinutes(5)
+        val candidate = now.plus(interval)
+        val latestAllowed = fallbackInstant.minus(safetyMargin)
+        return candidate.takeIf { it.isBefore(latestAllowed) }
+    }
+
     fun calculateAverageSleptMinutes(entries: List<SleepHistoryEntry>): Int? {
         val values = entries.mapNotNull { it.sleptMinutes }
         if (values.isEmpty()) return null

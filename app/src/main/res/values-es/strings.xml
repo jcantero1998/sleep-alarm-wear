@@ -93,4 +93,17 @@
     <string name="smart_wake_channel_name">Ventana inteligente</string>
     <string name="smart_wake_notification_title">Ventana inteligente activa</string>
     <string name="smart_wake_notification_text_format">Buscando sueño ligero hasta las %1$s</string>
+    <string name="setting_sensor_diagnostics">Diagnóstico del sensor</string>
+    <string name="diagnostics_title">Diagnóstico</string>
+    <string name="diagnostics_sleep_state_format">ASLEEP: %1$s</string>
+    <string name="diagnostics_supported">Soportado</string>
+    <string name="diagnostics_unsupported">No soportado</string>
+    <string name="diagnostics_states_format">Estados: %1$s</string>
+    <string name="diagnostics_battery_unrestricted">Batería: Sin restricciones</string>
+    <string name="diagnostics_battery_optimized">Batería: Optimizada</string>
+    <string name="diagnostics_force_flush">Forzar flush ahora</string>
+    <string name="diagnostics_events_header">Eventos recientes</string>
+    <string name="diagnostics_empty">Sin eventos registrados</string>
+    <string name="diagnostics_change_time_format">Cambio: %1$s</string>
+    <string name="diagnostics_clear_log">Borrar registro</string>
 </resources>

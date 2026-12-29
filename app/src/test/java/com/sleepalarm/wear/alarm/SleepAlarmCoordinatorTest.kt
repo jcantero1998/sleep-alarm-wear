@@ -3,6 +3,7 @@ package com.sleepalarm.wear.alarm
 import com.sleepalarm.wear.data.SleepAlarmStore
 import com.sleepalarm.wear.domain.AlarmProfile
 import com.sleepalarm.wear.domain.AlarmStatus
+import com.sleepalarm.wear.domain.SensorDiagnosticEvent
 import com.sleepalarm.wear.domain.SleepAlarmState
 import com.sleepalarm.wear.domain.SleepHistoryEntry
 import com.sleepalarm.wear.domain.VibrationPattern
@@ -401,6 +402,91 @@ class SleepAlarmCoordinatorTest {
         assertEquals(1, activeFixture.scheduler.immediateTriggers)
     }
 
+    @Test
+    fun armAlarm_recordsRegisterOkAndSchedulesPeriodicFlush() = runTest {
+        val f = buildFixture(now = instantAt(day1, LocalTime.of(23, 0)))
+
+        f.coordinator.armAlarm()
+
+        assertEquals(listOf(instantAt(day1, LocalTime.of(23, 30))), f.scheduler.sleepFlushes)
+        assertEquals("REGISTER_OK", f.store.diagnostics.first().eventType)
+    }
+
+    @Test
+    fun onPeriodicSleepFlush_whenArmed_flushesLogsAndReschedulesNext() = runTest {
+        val fallback = instantAt(day2, LocalTime.of(8, 0))
+        val f = buildFixture(
+            now = instantAt(day1, LocalTime.of(23, 30)),
+            initialState = SleepAlarmState(
+                status = AlarmStatus.ARMED,
+                fallbackInstant = fallback
+            )
+        )
+
+        f.coordinator.onPeriodicSleepFlush()
+
+        assertEquals(1, f.monitor.flushCalls)
+        assertEquals("FLUSH_OK", f.store.diagnostics.first().eventType)
+        assertEquals(listOf(instantAt(day2, LocalTime.of(0, 0))), f.scheduler.sleepFlushes)
+    }
+
+    @Test
+    fun onPeriodicSleepFlush_whenNotArmed_cancelsFlushWithoutCallingSensor() = runTest {
+        val f = buildFixture(
+            now = instantAt(day2, LocalTime.of(2, 0)),
+            initialState = SleepAlarmState(status = AlarmStatus.SLEEP_DETECTED)
+        )
+
+        f.coordinator.onPeriodicSleepFlush()
+
+        assertEquals(0, f.monitor.flushCalls)
+        assertEquals(1, f.scheduler.cancelSleepFlushCalls)
+    }
+
+    @Test
+    fun onSleepDetected_andCancelAlarm_cancelSleepFlush() = runTest {
+        val f = buildFixture(
+            now = instantAt(day1, LocalTime.of(23, 30)),
+            initialState = SleepAlarmState(
+                status = AlarmStatus.ARMED,
+                fallbackInstant = instantAt(day2, LocalTime.of(8, 0))
+            )
+        )
+
+        f.coordinator.onSleepDetected(instantAt(day1, LocalTime.of(23, 15)))
+        assertEquals(1, f.scheduler.cancelSleepFlushCalls)
+
+        f.coordinator.cancelAlarm()
+        assertEquals(2, f.scheduler.cancelSleepFlushCalls)
+    }
+
+    @Test
+    fun restoreAfterBoot_whenArmedInFuture_reschedulesSleepFlush() = runTest {
+        val f = buildFixture(
+            now = instantAt(day2, LocalTime.of(1, 0)),
+            initialState = SleepAlarmState(
+                status = AlarmStatus.ARMED,
+                fallbackInstant = instantAt(day2, LocalTime.of(8, 0))
+            )
+        )
+
+        f.coordinator.restoreAfterBoot()
+
+        assertEquals(listOf(instantAt(day2, LocalTime.of(1, 30))), f.scheduler.sleepFlushes)
+        assertEquals("REGISTER_OK", f.store.diagnostics.first().eventType)
+    }
+
+    @Test
+    fun triggerManualFlush_callsFlushAndRecordsDiagnostic() = runTest {
+        val f = buildFixture(now = instantAt(day1, LocalTime.of(22, 0)))
+
+        val result = f.coordinator.triggerManualFlush()
+
+        assertTrue(result.isSuccess)
+        assertEquals(1, f.monitor.flushCalls)
+        assertEquals("MANUAL_FLUSH_OK", f.store.diagnostics.first().eventType)
+    }
+
     private data class Fixture(
         val coordinator: SleepAlarmCoordinator,
         val store: FakeSleepAlarmStore,
@@ -412,11 +498,14 @@ class SleepAlarmCoordinatorTest {
     private class FakeSleepAlarmStore(initial: SleepAlarmState) : SleepAlarmStore {
         private val stateFlow = MutableStateFlow(initial)
         private val historyFlow = MutableStateFlow<List<SleepHistoryEntry>>(emptyList())
+        private val diagnosticsFlow = MutableStateFlow<List<SensorDiagnosticEvent>>(emptyList())
         val current: SleepAlarmState get() = stateFlow.value
         val recordedHistory: List<SleepHistoryEntry> get() = historyFlow.value
+        val diagnostics: List<SensorDiagnosticEvent> get() = diagnosticsFlow.value
 
         override val state: Flow<SleepAlarmState> = stateFlow
         override val history: Flow<List<SleepHistoryEntry>> = historyFlow
+        override val sensorDiagnostics: Flow<List<SensorDiagnosticEvent>> = diagnosticsFlow
 
         override suspend fun getCurrentState(): SleepAlarmState = stateFlow.value
 
@@ -521,16 +610,26 @@ class SleepAlarmCoordinatorTest {
         override suspend fun clearHistory() {
             historyFlow.value = emptyList()
         }
+
+        override suspend fun recordSensorDiagnostic(event: SensorDiagnosticEvent) {
+            diagnosticsFlow.value = listOf(event) + diagnosticsFlow.value
+        }
+
+        override suspend fun clearSensorDiagnostics() {
+            diagnosticsFlow.value = emptyList()
+        }
     }
 
     private class FakeAlarmScheduler : AlarmScheduling {
         val scheduled = mutableListOf<Instant>()
         val preAlarms = mutableListOf<Instant>()
         val smartWakeWindows = mutableListOf<Pair<Instant, Instant>>()
+        val sleepFlushes = mutableListOf<Instant>()
         val bedtimeReminders = mutableListOf<Instant>()
         var cancelCalls = 0
         var cancelPreAlarmCalls = 0
         var cancelSmartWakeCalls = 0
+        var cancelSleepFlushCalls = 0
         var cancelReminderCalls = 0
         var immediateTriggers = 0
 
@@ -562,6 +661,14 @@ class SleepAlarmCoordinatorTest {
             cancelSmartWakeCalls++
         }
 
+        override fun scheduleSleepFlush(triggerAt: Instant) {
+            sleepFlushes.add(triggerAt)
+        }
+
+        override fun cancelSleepFlush() {
+            cancelSleepFlushCalls++
+        }
+
         override fun scheduleBedtimeReminder(triggerAt: Instant) {
             bedtimeReminders.add(triggerAt)
         }
@@ -574,7 +681,9 @@ class SleepAlarmCoordinatorTest {
     private class FakeSleepMonitor : SleepMonitoring {
         var registerCalls = 0
         var unregisterCalls = 0
+        var flushCalls = 0
         var supported = true
+        var supportedStates = listOf("USER_ACTIVITY_ASLEEP", "USER_ACTIVITY_PASSIVE")
 
         override suspend fun registerSleepListener(): Result<Unit> {
             registerCalls++
@@ -586,6 +695,14 @@ class SleepAlarmCoordinatorTest {
         }
 
         override suspend fun isSleepDetectionSupported(): Boolean = supported
+
+        override suspend fun flushPassiveData(): Result<Unit> {
+            flushCalls++
+            return Result.success(Unit)
+        }
+
+        override suspend fun getSupportedUserActivityStates(): Result<List<String>> =
+            Result.success(supportedStates)
     }
 
     private class FakeSurfaceUpdater : WearSurfaceUpdater {

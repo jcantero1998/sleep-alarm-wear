@@ -6,3 +6,4 @@
 -keep class com.sleepalarm.wear.complication.** { *; }
 
 -dontwarn androidx.health.services.**
+-keep class androidx.health.services.client.** { *; }

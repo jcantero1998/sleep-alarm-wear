@@ -8,6 +8,7 @@ import androidx.core.content.ContextCompat
 import com.sleepalarm.wear.receiver.AlarmTriggerReceiver
 import com.sleepalarm.wear.receiver.BedtimeReminderReceiver
 import com.sleepalarm.wear.receiver.PreAlarmReceiver
+import com.sleepalarm.wear.receiver.SleepFlushReceiver
 import com.sleepalarm.wear.receiver.SmartWakeWindowReceiver
 import com.sleepalarm.wear.service.AlarmRingingService
 import com.sleepalarm.wear.service.SmartWakeWindowService
@@ -63,6 +64,7 @@ class AlarmScheduler(private val context: Context) : AlarmScheduling {
         cancelAlarm()
         cancelPreAlarm()
         cancelSmartWakeWindow()
+        cancelSleepFlush()
         ContextCompat.startForegroundService(
             appContext,
             AlarmRingingService.createStartIntent(appContext)
@@ -138,6 +140,39 @@ class AlarmScheduler(private val context: Context) : AlarmScheduling {
         appContext.stopService(SmartWakeWindowService.createStopIntent(appContext))
     }
 
+    override fun scheduleSleepFlush(triggerAt: Instant) {
+        val intent = Intent(appContext, SleepFlushReceiver::class.java).apply {
+            action = SleepFlushReceiver.ACTION_SLEEP_FLUSH
+        }
+        val pendingIntent = PendingIntent.getBroadcast(
+            appContext,
+            REQUEST_CODE_SLEEP_FLUSH,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        alarmManager.setExactAndAllowWhileIdle(
+            AlarmManager.RTC_WAKEUP,
+            triggerAt.toEpochMilli(),
+            pendingIntent
+        )
+    }
+
+    override fun cancelSleepFlush() {
+        val intent = Intent(appContext, SleepFlushReceiver::class.java).apply {
+            action = SleepFlushReceiver.ACTION_SLEEP_FLUSH
+        }
+        val existing = PendingIntent.getBroadcast(
+            appContext,
+            REQUEST_CODE_SLEEP_FLUSH,
+            intent,
+            PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE
+        )
+        if (existing != null) {
+            alarmManager.cancel(existing)
+            existing.cancel()
+        }
+    }
+
     override fun scheduleBedtimeReminder(triggerAt: Instant) {
         val intent = Intent(appContext, BedtimeReminderReceiver::class.java).apply {
             action = ACTION_BEDTIME_REMINDER
@@ -179,5 +214,6 @@ class AlarmScheduler(private val context: Context) : AlarmScheduling {
         private const val REQUEST_CODE_BEDTIME_REMINDER = 1003
         private const val REQUEST_CODE_PRE_ALARM = 1004
         private const val REQUEST_CODE_SMART_WAKE = 1005
+        private const val REQUEST_CODE_SLEEP_FLUSH = 1006
     }
 }

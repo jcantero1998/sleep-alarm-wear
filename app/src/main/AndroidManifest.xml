@@ -72,6 +72,10 @@
             android:exported="false" />
 
         <receiver
+            android:name=".receiver.SleepFlushReceiver"
+            android:exported="false" />
+
+        <receiver
             android:name=".receiver.BedtimeReminderReceiver"
             android:exported="false" />
 

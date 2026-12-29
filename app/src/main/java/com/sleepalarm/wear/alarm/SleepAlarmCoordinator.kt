@@ -2,6 +2,7 @@ package com.sleepalarm.wear.alarm
 
 import com.sleepalarm.wear.data.SleepAlarmStore
 import com.sleepalarm.wear.domain.AlarmStatus
+import com.sleepalarm.wear.domain.SensorDiagnosticEvent
 import com.sleepalarm.wear.domain.SleepAlarmState
 import com.sleepalarm.wear.domain.SleepHistoryEntry
 import com.sleepalarm.wear.domain.WakeUpTimeCalculator
@@ -31,6 +32,12 @@ class SleepAlarmCoordinator(
         store.saveArmed(fallbackInstant)
 
         val result = sleepMonitorManager.registerSleepListener()
+        recordRegistrationDiagnostic(result)
+        if (result.isSuccess) {
+            scheduleOrCancelSleepFlush(fallbackInstant, isNapMode = false)
+        } else {
+            alarmScheduler.cancelSleepFlush()
+        }
         surfaceUpdater.requestUpdate()
         result
     }
@@ -46,6 +53,12 @@ class SleepAlarmCoordinator(
         store.saveArmedNap(napMinutes, fallbackInstant)
 
         val result = sleepMonitorManager.registerSleepListener()
+        recordRegistrationDiagnostic(result)
+        if (result.isSuccess) {
+            scheduleOrCancelSleepFlush(fallbackInstant, isNapMode = true)
+        } else {
+            alarmScheduler.cancelSleepFlush()
+        }
         surfaceUpdater.requestUpdate()
         result
     }
@@ -71,6 +84,7 @@ class SleepAlarmCoordinator(
             .toInt()
 
         sleepMonitorManager.unregisterSleepListener()
+        alarmScheduler.cancelSleepFlush()
         store.saveSleepDetected(
             sleepStart = calculation.sleepStart,
             finalWakeUp = calculation.finalWakeUp,
@@ -89,6 +103,42 @@ class SleepAlarmCoordinator(
         surfaceUpdater.requestUpdate()
     }
 
+    suspend fun onPeriodicSleepFlush() = mutex.withLock {
+        val currentState = store.getCurrentState()
+        if (currentState.status != AlarmStatus.ARMED) {
+            alarmScheduler.cancelSleepFlush()
+            return@withLock
+        }
+
+        val flushResult = sleepMonitorManager.flushPassiveData()
+        store.recordSensorDiagnostic(
+            SensorDiagnosticEvent(
+                receivedAtEpochMillis = clock.instant().toEpochMilli(),
+                eventType = if (flushResult.isSuccess) "FLUSH_OK" else "FLUSH_ERR",
+                detail = flushResult.exceptionOrNull()?.message
+            )
+        )
+
+        val fallbackInstant = currentState.fallbackInstant
+        if (fallbackInstant != null) {
+            scheduleOrCancelSleepFlush(fallbackInstant, currentState.isNapMode)
+        } else {
+            alarmScheduler.cancelSleepFlush()
+        }
+    }
+
+    suspend fun triggerManualFlush(): Result<Unit> = mutex.withLock {
+        val flushResult = sleepMonitorManager.flushPassiveData()
+        store.recordSensorDiagnostic(
+            SensorDiagnosticEvent(
+                receivedAtEpochMillis = clock.instant().toEpochMilli(),
+                eventType = if (flushResult.isSuccess) "MANUAL_FLUSH_OK" else "MANUAL_FLUSH_ERR",
+                detail = flushResult.exceptionOrNull()?.message
+            )
+        )
+        flushResult
+    }
+
     suspend fun onSmartWakeTriggered() = mutex.withLock {
         val currentState = store.getCurrentState()
         if (currentState.status == AlarmStatus.IDLE) {
@@ -101,6 +151,7 @@ class SleepAlarmCoordinator(
         alarmScheduler.cancelAlarm()
         alarmScheduler.cancelPreAlarm()
         alarmScheduler.cancelSmartWakeWindow()
+        alarmScheduler.cancelSleepFlush()
         sleepMonitorManager.unregisterSleepListener()
         store.resetToIdle()
         surfaceUpdater.requestUpdate()
@@ -135,6 +186,7 @@ class SleepAlarmCoordinator(
         alarmScheduler.cancelAlarm()
         alarmScheduler.cancelPreAlarm()
         alarmScheduler.cancelSmartWakeWindow()
+        alarmScheduler.cancelSleepFlush()
         sleepMonitorManager.unregisterSleepListener()
         store.resetToIdle()
         surfaceUpdater.requestUpdate()
@@ -148,6 +200,7 @@ class SleepAlarmCoordinator(
         alarmScheduler.scheduleAlarm(snoozeInstant)
         scheduleOrCancelPreAlarm(snoozeInstant)
         alarmScheduler.cancelSmartWakeWindow()
+        alarmScheduler.cancelSleepFlush()
         surfaceUpdater.requestUpdate()
     }
 
@@ -200,6 +253,28 @@ class SleepAlarmCoordinator(
         }
     }
 
+    private suspend fun recordRegistrationDiagnostic(result: Result<Unit>) {
+        store.recordSensorDiagnostic(
+            SensorDiagnosticEvent(
+                receivedAtEpochMillis = clock.instant().toEpochMilli(),
+                eventType = if (result.isSuccess) "REGISTER_OK" else "REGISTER_ERR",
+                detail = result.exceptionOrNull()?.message
+            )
+        )
+    }
+
+    private fun scheduleOrCancelSleepFlush(fallbackInstant: Instant, isNapMode: Boolean) {
+        val nextFlush = calculator.calculateNextSleepFlushInstant(
+            fallbackInstant = fallbackInstant,
+            isNapMode = isNapMode
+        )
+        if (nextFlush != null) {
+            alarmScheduler.scheduleSleepFlush(nextFlush)
+        } else {
+            alarmScheduler.cancelSleepFlush()
+        }
+    }
+
     suspend fun restoreAfterBoot() = mutex.withLock {
         val currentState = store.getCurrentState()
         val now = clock.instant()
@@ -212,23 +287,32 @@ class SleepAlarmCoordinator(
                 if (fallbackInstant == null) {
                     alarmScheduler.cancelPreAlarm()
                     alarmScheduler.cancelSmartWakeWindow()
+                    alarmScheduler.cancelSleepFlush()
                     store.resetToIdle()
                 } else if (!fallbackInstant.isAfter(now)) {
                     alarmScheduler.cancelPreAlarm()
                     alarmScheduler.cancelSmartWakeWindow()
+                    alarmScheduler.cancelSleepFlush()
                     sleepMonitorManager.unregisterSleepListener()
                     alarmScheduler.triggerAlarmImmediately()
                 } else {
                     alarmScheduler.scheduleAlarm(fallbackInstant)
                     scheduleOrCancelPreAlarm(fallbackInstant)
                     scheduleOrCancelSmartWakeWindow(fallbackInstant, currentState)
-                    sleepMonitorManager.registerSleepListener()
+                    val registerResult = sleepMonitorManager.registerSleepListener()
+                    recordRegistrationDiagnostic(registerResult)
+                    if (registerResult.isSuccess) {
+                        scheduleOrCancelSleepFlush(fallbackInstant, currentState.isNapMode)
+                    } else {
+                        alarmScheduler.cancelSleepFlush()
+                    }
                 }
                 surfaceUpdater.requestUpdate()
             }
 
             AlarmStatus.SLEEP_DETECTED -> {
                 val finalWakeUp = currentState.finalWakeUpInstant
+                alarmScheduler.cancelSleepFlush()
                 if (finalWakeUp == null) {
                     alarmScheduler.cancelPreAlarm()
                     alarmScheduler.cancelSmartWakeWindow()

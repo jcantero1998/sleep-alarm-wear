@@ -1,6 +1,7 @@
 package com.sleepalarm.wear.data
 
 import com.sleepalarm.wear.domain.AlarmProfile
+import com.sleepalarm.wear.domain.SensorDiagnosticEvent
 import com.sleepalarm.wear.domain.SleepAlarmState
 import com.sleepalarm.wear.domain.SleepHistoryEntry
 import com.sleepalarm.wear.domain.VibrationPattern
@@ -10,6 +11,7 @@ import java.time.Instant
 interface SleepAlarmStore {
     val state: Flow<SleepAlarmState>
     val history: Flow<List<SleepHistoryEntry>>
+    val sensorDiagnostics: Flow<List<SensorDiagnosticEvent>>
 
     suspend fun getCurrentState(): SleepAlarmState
     suspend fun selectProfile(profile: AlarmProfile)
@@ -33,4 +35,6 @@ interface SleepAlarmStore {
     suspend fun resetToIdle()
     suspend fun recordSleepSession(entry: SleepHistoryEntry)
     suspend fun clearHistory()
+    suspend fun recordSensorDiagnostic(event: SensorDiagnosticEvent)
+    suspend fun clearSensorDiagnostics()
 }

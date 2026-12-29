@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.os.BatteryManager
+import android.os.PowerManager
 
 data class BatteryStatus(
     val levelPercent: Int,
@@ -43,5 +44,10 @@ class BatteryStatusProvider(context: Context) {
             levelPercent = if (fallbackLevel in 0..100) fallbackLevel else -1,
             isCharging = manager?.isCharging ?: false
         )
+    }
+
+    fun isIgnoringBatteryOptimizations(): Boolean {
+        val powerManager = appContext.getSystemService(Context.POWER_SERVICE) as? PowerManager
+        return powerManager?.isIgnoringBatteryOptimizations(appContext.packageName) ?: false
     }
 }

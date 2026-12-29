@@ -12,6 +12,7 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.sleepalarm.wear.domain.AlarmProfile
 import com.sleepalarm.wear.domain.AlarmStatus
+import com.sleepalarm.wear.domain.SensorDiagnosticEvent
 import com.sleepalarm.wear.domain.SleepAlarmState
 import com.sleepalarm.wear.domain.SleepHistoryEntry
 import com.sleepalarm.wear.domain.VibrationPattern
@@ -112,6 +113,10 @@ class SleepAlarmRepository(context: Context) : SleepAlarmStore {
 
     override val history: Flow<List<SleepHistoryEntry>> = safeData.map { prefs ->
         SleepHistoryCodec.decode(prefs[KEY_SLEEP_HISTORY])
+    }
+
+    override val sensorDiagnostics: Flow<List<SensorDiagnosticEvent>> = safeData.map { prefs ->
+        SensorDiagnosticCodec.decode(prefs[KEY_SENSOR_DIAGNOSTICS])
     }
 
     override suspend fun getCurrentState(): SleepAlarmState = state.first()
@@ -308,6 +313,21 @@ class SleepAlarmRepository(context: Context) : SleepAlarmStore {
         }
     }
 
+    override suspend fun recordSensorDiagnostic(event: SensorDiagnosticEvent) {
+        dataStore.edit { prefs ->
+            val current = SensorDiagnosticCodec.decode(prefs[KEY_SENSOR_DIAGNOSTICS])
+            prefs[KEY_SENSOR_DIAGNOSTICS] = SensorDiagnosticCodec.encode(
+                SensorDiagnosticCodec.append(current, event)
+            )
+        }
+    }
+
+    override suspend fun clearSensorDiagnostics() {
+        dataStore.edit { prefs ->
+            prefs.remove(KEY_SENSOR_DIAGNOSTICS)
+        }
+    }
+
     private companion object {
         val KEY_STATUS = stringPreferencesKey("status")
         val KEY_ACTIVE_PROFILE = stringPreferencesKey("active_profile")
@@ -335,5 +355,6 @@ class SleepAlarmRepository(context: Context) : SleepAlarmStore {
         val KEY_BEDTIME_REMINDER_MINUTE = intPreferencesKey("bedtime_reminder_minute")
         val KEY_SMART_WAKE_WINDOW_MINUTES = intPreferencesKey("smart_wake_window_minutes")
         val KEY_SLEEP_HISTORY = stringPreferencesKey("sleep_history_v1")
+        val KEY_SENSOR_DIAGNOSTICS = stringPreferencesKey("sensor_diagnostics_v1")
     }
 }

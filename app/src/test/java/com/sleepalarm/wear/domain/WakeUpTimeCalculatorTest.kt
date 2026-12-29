@@ -223,4 +223,31 @@ class WakeUpTimeCalculatorTest {
             calculator.calculateSmartWakeWindowStart(instantAt(day2, LocalTime.of(7, 0)), windowMinutes = 20)
         )
     }
+
+    @Test
+    fun nextSleepFlush_schedules30MinForNightAnd10MinForNap() {
+        val day1 = LocalDate.of(2026, 12, 28)
+        val day2 = day1.plusDays(1)
+        val calculator = calculatorAt(day1, LocalTime.of(23, 0))
+
+        assertEquals(
+            instantAt(day1, LocalTime.of(23, 30)),
+            calculator.calculateNextSleepFlushInstant(instantAt(day2, LocalTime.of(8, 0)), isNapMode = false)
+        )
+        assertEquals(
+            instantAt(day1, LocalTime.of(23, 10)),
+            calculator.calculateNextSleepFlushInstant(instantAt(day1, LocalTime.of(23, 50)), isNapMode = true)
+        )
+    }
+
+    @Test
+    fun nextSleepFlush_returnsNullWhenTooCloseToFallback() {
+        val day2 = LocalDate.of(2026, 12, 29)
+        val calculator = calculatorAt(day2, LocalTime.of(7, 30))
+
+        assertEquals(
+            null,
+            calculator.calculateNextSleepFlushInstant(instantAt(day2, LocalTime.of(8, 0)), isNapMode = false)
+        )
+    }
 }

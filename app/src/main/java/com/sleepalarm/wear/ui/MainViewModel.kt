@@ -8,6 +8,7 @@ import com.sleepalarm.wear.R
 import com.sleepalarm.wear.alarm.BatteryStatus
 import com.sleepalarm.wear.di.AppContainer
 import com.sleepalarm.wear.domain.AlarmProfile
+import com.sleepalarm.wear.domain.SensorDiagnosticEvent
 import com.sleepalarm.wear.domain.SleepAlarmState
 import com.sleepalarm.wear.domain.SleepHistoryEntry
 import com.sleepalarm.wear.domain.WakeUpCalculation
@@ -36,6 +37,20 @@ class MainViewModel(
         initialValue = emptyList()
     )
 
+    val sensorDiagnostics: StateFlow<List<SensorDiagnosticEvent>> =
+        appContainer.repository.sensorDiagnostics.stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000),
+            initialValue = emptyList()
+        )
+
+    private val _supportedActivityStates = MutableStateFlow<List<String>>(emptyList())
+    val supportedActivityStates: StateFlow<List<String>> = _supportedActivityStates.asStateFlow()
+
+    private val _isIgnoringBatteryOptimizations = MutableStateFlow(false)
+    val isIgnoringBatteryOptimizations: StateFlow<Boolean> =
+        _isIgnoringBatteryOptimizations.asStateFlow()
+
     private val _isSleepDetectionSupported = MutableStateFlow<Boolean?>(null)
     val isSleepDetectionSupported: StateFlow<Boolean?> = _isSleepDetectionSupported.asStateFlow()
 
@@ -58,6 +73,31 @@ class MainViewModel(
     fun refreshDeviceChecks() {
         _batteryStatus.value = appContainer.batteryStatusProvider.getBatteryStatus()
         _isAlarmVolumeMuted.value = appContainer.alarmVolumeProvider.isAlarmVolumeMuted()
+        _isIgnoringBatteryOptimizations.value =
+            appContainer.batteryStatusProvider.isIgnoringBatteryOptimizations()
+    }
+
+    fun refreshDiagnostics() {
+        refreshDeviceChecks()
+        viewModelScope.launch {
+            _supportedActivityStates.value = appContainer.sleepMonitorManager
+                .getSupportedUserActivityStates()
+                .getOrDefault(emptyList())
+            _isSleepDetectionSupported.value =
+                appContainer.sleepMonitorManager.isSleepDetectionSupported()
+        }
+    }
+
+    fun triggerManualFlush() {
+        viewModelScope.launch {
+            appContainer.coordinator.triggerManualFlush()
+        }
+    }
+
+    fun clearSensorDiagnostics() {
+        viewModelScope.launch {
+            appContainer.repository.clearSensorDiagnostics()
+        }
     }
 
     fun openAlarmVolumeSlider() {

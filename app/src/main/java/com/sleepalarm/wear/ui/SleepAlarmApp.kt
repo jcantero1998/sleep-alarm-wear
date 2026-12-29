@@ -20,6 +20,7 @@ import com.sleepalarm.wear.ui.screens.FallbackTimePickerScreen
 import com.sleepalarm.wear.ui.screens.HistoryScreen
 import com.sleepalarm.wear.ui.screens.IdleScreen
 import com.sleepalarm.wear.ui.screens.NapPickerScreen
+import com.sleepalarm.wear.ui.screens.SensorDiagnosticsScreen
 import com.sleepalarm.wear.ui.screens.SettingsScreen
 import com.sleepalarm.wear.ui.screens.SleepDetectedScreen
 import kotlinx.coroutines.delay
@@ -32,7 +33,8 @@ private enum class ActiveOverlay {
     REMINDER_TIME_PICKER,
     NAP_PICKER,
     HISTORY,
-    SETTINGS
+    SETTINGS,
+    DIAGNOSTICS
 }
 
 @Composable
@@ -46,6 +48,10 @@ fun SleepAlarmApp(
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val history by viewModel.history.collectAsStateWithLifecycle()
+    val sensorDiagnostics by viewModel.sensorDiagnostics.collectAsStateWithLifecycle()
+    val supportedActivityStates by viewModel.supportedActivityStates.collectAsStateWithLifecycle()
+    val isIgnoringBatteryOptimizations by
+        viewModel.isIgnoringBatteryOptimizations.collectAsStateWithLifecycle()
     val isSleepSupported by viewModel.isSleepDetectionSupported.collectAsStateWithLifecycle()
     val batteryStatus by viewModel.batteryStatus.collectAsStateWithLifecycle()
     val isAlarmVolumeMuted by viewModel.isAlarmVolumeMuted.collectAsStateWithLifecycle()
@@ -109,6 +115,10 @@ fun SleepAlarmApp(
                 viewModel.triggerTestAlarmNow()
                 onOpenTestAlarm()
             },
+            onOpenDiagnostics = {
+                viewModel.refreshDiagnostics()
+                activeOverlay = ActiveOverlay.DIAGNOSTICS
+            },
             onBack = { activeOverlay = ActiveOverlay.NONE }
         )
     }
@@ -116,7 +126,8 @@ fun SleepAlarmApp(
     val showTimeText = !isAmbient && (
         activeOverlay == ActiveOverlay.NONE ||
             activeOverlay == ActiveOverlay.HISTORY ||
-            activeOverlay == ActiveOverlay.SETTINGS
+            activeOverlay == ActiveOverlay.SETTINGS ||
+            activeOverlay == ActiveOverlay.DIAGNOSTICS
         )
 
     AppScaffold(
@@ -127,7 +138,10 @@ fun SleepAlarmApp(
         }
     ) {
         if (activeOverlay != ActiveOverlay.NONE) {
-            val backOverlay = if (activeOverlay == ActiveOverlay.REMINDER_TIME_PICKER) {
+            val backOverlay = if (
+                activeOverlay == ActiveOverlay.REMINDER_TIME_PICKER ||
+                activeOverlay == ActiveOverlay.DIAGNOSTICS
+            ) {
                 ActiveOverlay.SETTINGS
             } else {
                 ActiveOverlay.NONE
@@ -194,6 +208,16 @@ fun SleepAlarmApp(
                             )
 
                             ActiveOverlay.SETTINGS -> renderSettings()
+
+                            ActiveOverlay.DIAGNOSTICS -> SensorDiagnosticsScreen(
+                                isSleepDetectionSupported = isSleepSupported,
+                                supportedStates = supportedActivityStates,
+                                isIgnoringBatteryOptimizations = isIgnoringBatteryOptimizations,
+                                events = sensorDiagnostics,
+                                onForceFlush = viewModel::triggerManualFlush,
+                                onClearLog = viewModel::clearSensorDiagnostics,
+                                onBack = { activeOverlay = ActiveOverlay.SETTINGS }
+                            )
 
                             ActiveOverlay.NONE -> Unit
                         }

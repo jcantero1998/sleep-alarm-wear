@@ -40,6 +40,22 @@ class SleepMonitorManager(context: Context) : SleepMonitoring {
         false
     }
 
+    override suspend fun flushPassiveData(): Result<Unit> = runCatching {
+        passiveMonitoringClient.flushAsync().await()
+        Unit
+    }.onFailure { error ->
+        Log.w(TAG, "Error al hacer flush en Health Services", error)
+    }
+
+    override suspend fun getSupportedUserActivityStates(): Result<List<String>> = runCatching {
+        val capabilities = passiveMonitoringClient.getCapabilitiesAsync().await()
+        capabilities.supportedUserActivityStates
+            .map { state -> state.name }
+            .sorted()
+    }.onFailure { error ->
+        Log.w(TAG, "No se pudieron obtener los estados soportados", error)
+    }
+
     private companion object {
         const val TAG = "SleepMonitorManager"
     }

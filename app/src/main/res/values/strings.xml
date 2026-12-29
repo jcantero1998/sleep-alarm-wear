@@ -93,4 +93,17 @@
     <string name="smart_wake_channel_name">Smart wake-up window</string>
     <string name="smart_wake_notification_title">Smart wake-up active</string>
     <string name="smart_wake_notification_text_format">Looking for light sleep until %1$s</string>
+    <string name="setting_sensor_diagnostics">Sensor diagnostics</string>
+    <string name="diagnostics_title">Diagnostics</string>
+    <string name="diagnostics_sleep_state_format">ASLEEP: %1$s</string>
+    <string name="diagnostics_supported">Supported</string>
+    <string name="diagnostics_unsupported">Unsupported</string>
+    <string name="diagnostics_states_format">States: %1$s</string>
+    <string name="diagnostics_battery_unrestricted">Battery: Unrestricted</string>
+    <string name="diagnostics_battery_optimized">Battery: Optimized</string>
+    <string name="diagnostics_force_flush">Force flush now</string>
+    <string name="diagnostics_events_header">Recent events</string>
+    <string name="diagnostics_empty">No events recorded yet</string>
+    <string name="diagnostics_change_time_format">Change: %1$s</string>
+    <string name="diagnostics_clear_log">Clear log</string>
 </resources>
