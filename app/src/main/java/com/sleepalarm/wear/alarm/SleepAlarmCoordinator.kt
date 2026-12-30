@@ -5,6 +5,7 @@ import com.sleepalarm.wear.domain.AlarmStatus
 import com.sleepalarm.wear.domain.SensorDiagnosticEvent
 import com.sleepalarm.wear.domain.SleepAlarmState
 import com.sleepalarm.wear.domain.SleepHistoryEntry
+import com.sleepalarm.wear.domain.SleepOnsetDecision
 import com.sleepalarm.wear.domain.WakeUpTimeCalculator
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -18,7 +19,8 @@ class SleepAlarmCoordinator(
     private val sleepMonitorManager: SleepMonitoring,
     private val calculator: WakeUpTimeCalculator,
     private val clock: Clock,
-    private val surfaceUpdater: WearSurfaceUpdater = WearSurfaceUpdater.NoOp
+    private val surfaceUpdater: WearSurfaceUpdater = WearSurfaceUpdater.NoOp,
+    private val sleepOnsetMonitor: SleepOnsetMonitoring = SleepOnsetMonitoring.NoOp
 ) {
     private val mutex = Mutex()
 
@@ -38,6 +40,7 @@ class SleepAlarmCoordinator(
         } else {
             alarmScheduler.cancelSleepFlush()
         }
+        sleepOnsetMonitor.startMonitoring(fallbackInstant, isNapMode = false)
         surfaceUpdater.requestUpdate()
         result
     }
@@ -59,6 +62,7 @@ class SleepAlarmCoordinator(
         } else {
             alarmScheduler.cancelSleepFlush()
         }
+        sleepOnsetMonitor.startMonitoring(fallbackInstant, isNapMode = true)
         surfaceUpdater.requestUpdate()
         result
     }
@@ -83,7 +87,66 @@ class SleepAlarmCoordinator(
             .coerceAtLeast(0)
             .toInt()
 
+        sleepOnsetMonitor.stopMonitoring()
         sleepMonitorManager.unregisterSleepListener()
+        alarmScheduler.cancelSleepFlush()
+        store.saveSleepDetected(
+            sleepStart = calculation.sleepStart,
+            finalWakeUp = calculation.finalWakeUp,
+            detectionDelayMinutes = detectionDelayMinutes
+        )
+
+        if (calculation.shouldTriggerImmediately) {
+            alarmScheduler.cancelPreAlarm()
+            alarmScheduler.cancelSmartWakeWindow()
+            alarmScheduler.triggerAlarmImmediately()
+        } else {
+            alarmScheduler.scheduleAlarm(calculation.finalWakeUp)
+            scheduleOrCancelPreAlarm(calculation.finalWakeUp)
+            scheduleOrCancelSmartWakeWindow(calculation.finalWakeUp, currentState)
+        }
+        surfaceUpdater.requestUpdate()
+    }
+
+    suspend fun onOnWristSleepDetected(decision: SleepOnsetDecision) = mutex.withLock {
+        val currentState = store.getCurrentState()
+        if (currentState.status != AlarmStatus.ARMED) {
+            sleepOnsetMonitor.stopMonitoring()
+            return@withLock
+        }
+
+        val fallbackInstant = currentState.fallbackInstant
+            ?: calculator.calculateFallbackInstant(currentState.fallbackTime)
+        val calculation = calculator.calculateWakeUp(
+            sleepStart = decision.sleepStart,
+            targetDuration = currentState.effectiveTargetDuration,
+            fallbackInstant = fallbackInstant
+        )
+
+        val now = clock.instant()
+        val detectionDelayMinutes = Duration.between(decision.sleepStart, now)
+            .toMinutes()
+            .coerceAtLeast(0)
+            .toInt()
+
+        val detail = if (decision.baselineHrBpm != null && decision.confirmedHrBpm != null) {
+            "base=${decision.baselineHrBpm}->${decision.confirmedHrBpm}bpm ${decision.stillMinutes}m"
+        } else {
+            "${decision.stillMinutes}m quietud"
+        }
+        store.recordSensorDiagnostic(
+            SensorDiagnosticEvent(
+                receivedAtEpochMillis = now.toEpochMilli(),
+                eventType = decision.method,
+                stateChangeEpochMillis = decision.sleepStart.toEpochMilli(),
+                detail = detail
+            )
+        )
+
+        // Stop on-wrist sensors and periodic flushes immediately to return to ~0% battery draw.
+        // Keep PassiveListenerService registered passively until dismiss/cancel so diagnostics
+        // can observe if Health Services ever emits USER_ACTIVITY_ASLEEP later in the night.
+        sleepOnsetMonitor.stopMonitoring()
         alarmScheduler.cancelSleepFlush()
         store.saveSleepDetected(
             sleepStart = calculation.sleepStart,
@@ -152,6 +215,7 @@ class SleepAlarmCoordinator(
         alarmScheduler.cancelPreAlarm()
         alarmScheduler.cancelSmartWakeWindow()
         alarmScheduler.cancelSleepFlush()
+        sleepOnsetMonitor.stopMonitoring()
         sleepMonitorManager.unregisterSleepListener()
         store.resetToIdle()
         surfaceUpdater.requestUpdate()
@@ -187,6 +251,7 @@ class SleepAlarmCoordinator(
         alarmScheduler.cancelPreAlarm()
         alarmScheduler.cancelSmartWakeWindow()
         alarmScheduler.cancelSleepFlush()
+        sleepOnsetMonitor.stopMonitoring()
         sleepMonitorManager.unregisterSleepListener()
         store.resetToIdle()
         surfaceUpdater.requestUpdate()
@@ -201,6 +266,7 @@ class SleepAlarmCoordinator(
         scheduleOrCancelPreAlarm(snoozeInstant)
         alarmScheduler.cancelSmartWakeWindow()
         alarmScheduler.cancelSleepFlush()
+        sleepOnsetMonitor.stopMonitoring()
         surfaceUpdater.requestUpdate()
     }
 
@@ -288,11 +354,13 @@ class SleepAlarmCoordinator(
                     alarmScheduler.cancelPreAlarm()
                     alarmScheduler.cancelSmartWakeWindow()
                     alarmScheduler.cancelSleepFlush()
+                    sleepOnsetMonitor.stopMonitoring()
                     store.resetToIdle()
                 } else if (!fallbackInstant.isAfter(now)) {
                     alarmScheduler.cancelPreAlarm()
                     alarmScheduler.cancelSmartWakeWindow()
                     alarmScheduler.cancelSleepFlush()
+                    sleepOnsetMonitor.stopMonitoring()
                     sleepMonitorManager.unregisterSleepListener()
                     alarmScheduler.triggerAlarmImmediately()
                 } else {
@@ -306,6 +374,7 @@ class SleepAlarmCoordinator(
                     } else {
                         alarmScheduler.cancelSleepFlush()
                     }
+                    sleepOnsetMonitor.startMonitoring(fallbackInstant, currentState.isNapMode)
                 }
                 surfaceUpdater.requestUpdate()
             }
@@ -313,6 +382,7 @@ class SleepAlarmCoordinator(
             AlarmStatus.SLEEP_DETECTED -> {
                 val finalWakeUp = currentState.finalWakeUpInstant
                 alarmScheduler.cancelSleepFlush()
+                sleepOnsetMonitor.stopMonitoring()
                 if (finalWakeUp == null) {
                     alarmScheduler.cancelPreAlarm()
                     alarmScheduler.cancelSmartWakeWindow()

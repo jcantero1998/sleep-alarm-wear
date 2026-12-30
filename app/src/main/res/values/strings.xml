@@ -106,4 +106,7 @@
     <string name="diagnostics_empty">No events recorded yet</string>
     <string name="diagnostics_change_time_format">Change: %1$s</string>
     <string name="diagnostics_clear_log">Clear log</string>
+    <string name="sleep_onset_channel_name">Sleep onset detection</string>
+    <string name="sleep_onset_notification_title">Detecting sleep onset</string>
+    <string name="sleep_onset_notification_text">Turns off automatically once asleep</string>
 </resources>

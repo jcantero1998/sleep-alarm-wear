@@ -6,6 +6,7 @@ import android.content.Intent
 import android.os.PowerManager
 import androidx.core.content.ContextCompat
 import com.sleepalarm.wear.service.AlarmRingingService
+import com.sleepalarm.wear.service.SleepOnsetMonitoringService
 import com.sleepalarm.wear.service.SmartWakeWindowService
 
 class AlarmTriggerReceiver : BroadcastReceiver() {
@@ -23,6 +24,7 @@ class AlarmTriggerReceiver : BroadcastReceiver() {
         try {
             PreAlarmReceiver.dismissNotification(context)
             context.stopService(SmartWakeWindowService.createStopIntent(context))
+            context.stopService(SleepOnsetMonitoringService.createStopIntent(context))
             ContextCompat.startForegroundService(
                 context,
                 AlarmRingingService.createStartIntent(context)

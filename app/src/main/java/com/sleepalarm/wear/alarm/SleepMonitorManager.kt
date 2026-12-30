@@ -1,18 +1,40 @@
 package com.sleepalarm.wear.alarm
 
+import android.Manifest
 import android.content.Context
+import android.content.pm.PackageManager
+import android.os.Build
 import android.util.Log
+import androidx.core.content.ContextCompat
 import androidx.health.services.client.HealthServices
+import androidx.health.services.client.data.DataType
 import androidx.health.services.client.data.PassiveListenerConfig
 import androidx.health.services.client.data.UserActivityState
 import com.sleepalarm.wear.service.SleepDetectionService
 import kotlinx.coroutines.guava.await
 
 class SleepMonitorManager(context: Context) : SleepMonitoring {
+    private val appContext = context.applicationContext
     private val passiveMonitoringClient =
-        HealthServices.getClient(context.applicationContext).passiveMonitoringClient
+        HealthServices.getClient(appContext).passiveMonitoringClient
 
     override suspend fun registerSleepListener(): Result<Unit> = runCatching {
+        val includeHeartRate = canRequestBackgroundHeartRate()
+        if (includeHeartRate) {
+            val withHrConfig = PassiveListenerConfig.builder()
+                .setShouldUserActivityInfoBeRequested(true)
+                .setDataTypes(setOf(DataType.HEART_RATE_BPM))
+                .build()
+            try {
+                passiveMonitoringClient
+                    .setPassiveListenerServiceAsync(SleepDetectionService::class.java, withHrConfig)
+                    .await()
+                return@runCatching Unit
+            } catch (error: Exception) {
+                Log.w(TAG, "No se pudo registrar HEART_RATE_BPM pasivo; usando solo UserActivityInfo", error)
+            }
+        }
+
         val config = PassiveListenerConfig.builder()
             .setShouldUserActivityInfoBeRequested(true)
             .build()
@@ -56,7 +78,35 @@ class SleepMonitorManager(context: Context) : SleepMonitoring {
         Log.w(TAG, "No se pudieron obtener los estados soportados", error)
     }
 
+    private suspend fun canRequestBackgroundHeartRate(): Boolean {
+        val hasFgHr = if (Build.VERSION.SDK_INT >= 36) {
+            hasPermission(PERMISSION_READ_HEART_RATE)
+        } else {
+            hasPermission(Manifest.permission.BODY_SENSORS)
+        }
+        val hasBgHr = if (Build.VERSION.SDK_INT >= 36) {
+            hasPermission(PERMISSION_READ_HEALTH_DATA_IN_BACKGROUND)
+        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            hasPermission(Manifest.permission.BODY_SENSORS_BACKGROUND)
+        } else {
+            true
+        }
+        if (!hasFgHr || !hasBgHr) return false
+        return try {
+            val capabilities = passiveMonitoringClient.getCapabilitiesAsync().await()
+            DataType.HEART_RATE_BPM in capabilities.supportedDataTypesPassiveMonitoring
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    private fun hasPermission(permission: String): Boolean =
+        ContextCompat.checkSelfPermission(appContext, permission) == PackageManager.PERMISSION_GRANTED
+
     private companion object {
         const val TAG = "SleepMonitorManager"
+        const val PERMISSION_READ_HEART_RATE = "android.permission.health.READ_HEART_RATE"
+        const val PERMISSION_READ_HEALTH_DATA_IN_BACKGROUND =
+            "android.permission.health.READ_HEALTH_DATA_IN_BACKGROUND"
     }
 }

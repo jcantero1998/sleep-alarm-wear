@@ -34,6 +34,7 @@ class MainActivity : ComponentActivity() {
 
     private var isAmbientState by mutableStateOf(false)
     private var pendingArmAction: (() -> Unit)? = null
+    private var requestedBgHrThisSession = false
 
     private val ambientObserver = AmbientLifecycleObserver(
         this,
@@ -64,17 +65,39 @@ class MainActivity : ComponentActivity() {
                     viewModel.refreshDeviceChecks()
                 }
 
+                val backgroundHrPermissionLauncher = rememberLauncherForActivityResult(
+                    contract = ActivityResultContracts.RequestPermission()
+                ) {
+                    val action = pendingArmAction
+                    pendingArmAction = null
+                    action?.invoke()
+                }
+
                 val permissionLauncher = rememberLauncherForActivityResult(
                     contract = ActivityResultContracts.RequestMultiplePermissions()
                 ) { results ->
                     val activityGranted = results[Manifest.permission.ACTIVITY_RECOGNITION]
                         ?: hasPermission(Manifest.permission.ACTIVITY_RECOGNITION)
-                    val action = pendingArmAction
-                    pendingArmAction = null
-                    if (activityGranted) {
-                        action?.invoke()
-                    } else {
+                    if (!activityGranted) {
+                        pendingArmAction = null
                         viewModel.showNotice(R.string.notice_activity_permission_required)
+                        return@rememberLauncherForActivityResult
+                    }
+
+                    val fgHr = foregroundHeartRatePermission()
+                    val bgHr = backgroundHeartRatePermission()
+                    if (
+                        hasPermission(fgHr) &&
+                        bgHr != null &&
+                        !hasPermission(bgHr) &&
+                        !requestedBgHrThisSession
+                    ) {
+                        requestedBgHrThisSession = true
+                        backgroundHrPermissionLauncher.launch(bgHr)
+                    } else {
+                        val action = pendingArmAction
+                        pendingArmAction = null
+                        action?.invoke()
                     }
                 }
 
@@ -92,8 +115,21 @@ class MainActivity : ComponentActivity() {
                     },
                     onEnsurePermissionsAndRun = { action ->
                         val missingPermissions = requiredPermissions().filterNot(::hasPermission)
+                        val fgHr = foregroundHeartRatePermission()
+                        val bgHr = backgroundHeartRatePermission()
                         if (missingPermissions.isEmpty()) {
-                            action()
+                            if (
+                                hasPermission(fgHr) &&
+                                bgHr != null &&
+                                !hasPermission(bgHr) &&
+                                !requestedBgHrThisSession
+                            ) {
+                                requestedBgHrThisSession = true
+                                pendingArmAction = action
+                                backgroundHrPermissionLauncher.launch(bgHr)
+                            } else {
+                                action()
+                            }
                         } else {
                             pendingArmAction = action
                             permissionLauncher.launch(missingPermissions.toTypedArray())
@@ -106,9 +142,30 @@ class MainActivity : ComponentActivity() {
 
     private fun requiredPermissions(): List<String> = buildList {
         add(Manifest.permission.ACTIVITY_RECOGNITION)
+        add(foregroundHeartRatePermission())
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             add(Manifest.permission.POST_NOTIFICATIONS)
         }
+    }
+
+    private fun foregroundHeartRatePermission(): String =
+        if (Build.VERSION.SDK_INT >= 36) {
+            PERMISSION_READ_HEART_RATE
+        } else {
+            Manifest.permission.BODY_SENSORS
+        }
+
+    private fun backgroundHeartRatePermission(): String? = when {
+        Build.VERSION.SDK_INT >= 36 -> PERMISSION_READ_HEALTH_DATA_IN_BACKGROUND
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU ->
+            Manifest.permission.BODY_SENSORS_BACKGROUND
+        else -> null
+    }
+
+    private companion object {
+        const val PERMISSION_READ_HEART_RATE = "android.permission.health.READ_HEART_RATE"
+        const val PERMISSION_READ_HEALTH_DATA_IN_BACKGROUND =
+            "android.permission.health.READ_HEALTH_DATA_IN_BACKGROUND"
     }
 
     private fun hasPermission(permission: String): Boolean =

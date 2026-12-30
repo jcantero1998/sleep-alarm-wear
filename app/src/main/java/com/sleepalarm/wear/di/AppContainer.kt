@@ -7,6 +7,7 @@ import com.sleepalarm.wear.alarm.AlarmVolumeProvider
 import com.sleepalarm.wear.alarm.BatteryStatusProvider
 import com.sleepalarm.wear.alarm.SleepAlarmCoordinator
 import com.sleepalarm.wear.alarm.SleepMonitorManager
+import com.sleepalarm.wear.alarm.SleepOnsetMonitorManager
 import com.sleepalarm.wear.alarm.WearSurfaceUpdater
 import com.sleepalarm.wear.alarm.WearTileAndComplicationUpdater
 import com.sleepalarm.wear.data.SleepAlarmRepository
@@ -25,6 +26,7 @@ class AppContainer(context: Context) {
     val repository: SleepAlarmRepository = SleepAlarmRepository(appContext)
     val alarmScheduler: AlarmScheduler = AlarmScheduler(appContext)
     val sleepMonitorManager: SleepMonitorManager = SleepMonitorManager(appContext)
+    val sleepOnsetMonitorManager: SleepOnsetMonitorManager = SleepOnsetMonitorManager(appContext)
     val batteryStatusProvider: BatteryStatusProvider = BatteryStatusProvider(appContext)
     val alarmVolumeProvider: AlarmVolumeProvider = AlarmVolumeProvider(appContext)
     val ringingStateHolder: AlarmRingingStateHolder = AlarmRingingStateHolder()
@@ -35,6 +37,7 @@ class AppContainer(context: Context) {
         sleepMonitorManager = sleepMonitorManager,
         calculator = calculator,
         clock = clock,
-        surfaceUpdater = surfaceUpdater
+        surfaceUpdater = surfaceUpdater,
+        sleepOnsetMonitor = sleepOnsetMonitorManager
     )
 }

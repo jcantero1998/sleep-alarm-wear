@@ -106,4 +106,7 @@
     <string name="diagnostics_empty">Sin eventos registrados</string>
     <string name="diagnostics_change_time_format">Cambio: %1$s</string>
     <string name="diagnostics_clear_log">Borrar registro</string>
+    <string name="sleep_onset_channel_name">Detección de inicio de sueño</string>
+    <string name="sleep_onset_notification_title">Detectando inicio de sueño</string>
+    <string name="sleep_onset_notification_text">Se apagará al detectar que te duermes</string>
 </resources>
