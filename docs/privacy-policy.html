@@ -1,0 +1,172 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Política de Privacidad / Privacy Policy — SleepAlarm (Wear OS)</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --bg: #f8fafc;
+      --card: #ffffff;
+      --text: #1e293b;
+      --muted: #475569;
+      --accent: #1d4ed8;
+      --border: #e2e8f0;
+      --code-bg: #f1f5f9;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #0f172a;
+        --card: #1e293b;
+        --text: #f1f5f9;
+        --muted: #94a3b8;
+        --accent: #60a5fa;
+        --border: #334155;
+        --code-bg: #0f172a;
+      }
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 2rem 1rem 4rem;
+      background: var(--bg);
+      color: var(--text);
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      line-height: 1.6;
+    }
+    main {
+      max-width: 780px;
+      margin: 0 auto;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 2rem;
+      box-shadow: 0 4px 20px rgba(15, 23, 42, 0.06);
+    }
+    h1 { margin-top: 0; font-size: 1.7rem; line-height: 1.25; }
+    h2 { margin-top: 2rem; font-size: 1.35rem; color: var(--accent); border-bottom: 1px solid var(--border); padding-bottom: 0.35rem; }
+    h3 { margin-top: 1.25rem; font-size: 1.05rem; }
+    .meta { color: var(--muted); font-size: 0.95rem; margin-bottom: 1.25rem; }
+    .badge {
+      display: inline-block;
+      background: var(--code-bg);
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      padding: 0.2rem 0.7rem;
+      font-size: 0.85rem;
+      margin-bottom: 0.8rem;
+    }
+    nav { margin-bottom: 1.25rem; display: flex; gap: 1rem; font-size: 0.95rem; }
+    a { color: var(--accent); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    code {
+      background: var(--code-bg);
+      border-radius: 5px;
+      padding: 0.1rem 0.35rem;
+      font-size: 0.88em;
+    }
+    ul { padding-left: 1.3rem; }
+    li { margin-bottom: 0.45rem; }
+    footer { margin-top: 2.5rem; padding-top: 1rem; border-top: 1px solid var(--border); color: var(--muted); font-size: 0.9rem; }
+  </style>
+</head>
+<body>
+  <main>
+    <div class="badge">Wear OS · Offline &amp; Private</div>
+    <h1>Política de Privacidad / Privacy Policy<br>SleepAlarm</h1>
+    <p class="meta">
+      <strong>Aplicación / App:</strong> SleepAlarm (<code>com.sleepalarm.app</code>)<br>
+      <strong>Fecha de vigencia / Effective date:</strong> 31 de diciembre de 2026 / December 31, 2026<br>
+      <strong>Contacto / Contact:</strong> <a href="mailto:jcantero1998@gmail.com">jcantero1998@gmail.com</a>
+    </p>
+    <nav>
+      <a href="#es">Español ↓</a>
+      <a href="#en">English ↓</a>
+      <a href="https://github.com/jcantero1998/sleep-alarm-wear" target="_blank" rel="noopener">GitHub</a>
+    </nav>
+
+    <section id="es">
+      <h2>Español</h2>
+      <p>SleepAlarm es una aplicación independiente (<em>standalone</em>) para relojes Wear OS diseñada para detectar cuándo te quedas dormido y ajustar tu alarma tras una duración objetivo, respetando siempre una hora límite de seguridad.</p>
+
+      <h3>1. Datos que recopilamos o compartimos</h3>
+      <p><strong>Ninguno.</strong> SleepAlarm funciona <strong>100&nbsp;% en local</strong> en tu reloj:</p>
+      <ul>
+        <li><strong>No</strong> solicita el permiso <code>INTERNET</code>.</li>
+        <li><strong>No</strong> dispone de servidores propios, cuentas de usuario ni sincronización en la nube.</li>
+        <li><strong>No</strong> incluye anuncios, identificadores de publicidad ni herramientas de analítica o seguimiento de terceros.</li>
+        <li><strong>No</strong> vende, alquila ni comparte ningún dato personal o de salud con terceros.</li>
+      </ul>
+
+      <h3>2. Sensores y datos de salud procesados localmente</h3>
+      <p>Todos los datos se procesan exclusivamente en el propio reloj y nunca salen del dispositivo:</p>
+      <ul>
+        <li><strong>Actividad física y detección de sueño (<code>ACTIVITY_RECOGNITION</code> y AndroidX Health Services <code>USER_ACTIVITY_ASLEEP</code>):</strong> se utilizan únicamente mientras la alarma está armada para detectar cuándo comienza el sueño (<code>info.stateChangeTime</code>) y calcular la hora de despertar. En cuanto se detecta el sueño, el listener se desregistra.</li>
+        <li><strong>Frecuencia cardíaca opcional (<code>READ_HEART_RATE</code> / <code>READ_HEALTH_DATA_IN_BACKGROUND</code>, y <code>BODY_SENSORS</code> / <code>BODY_SENSORS_BACKGROUND</code> en versiones anteriores):</strong> se usa de forma pasiva a través de AndroidX Health Services únicamente para mejorar la fiabilidad del evento <code>USER_ACTIVITY_ASLEEP</code> en Wear OS. No se almacena tu historial de pulsaciones.</li>
+        <li><strong>Acelerómetro (opcional):</strong> solo se activa durante los últimos 15–30 minutos previos a la alarma si activas manualmente la <strong>Ventana inteligente</strong> en <em>Ajustes</em>.</li>
+        <li><strong>Alarmas exactas, notificaciones y servicios en primer plano (<code>USE_EXACT_ALARM</code>, <code>USE_FULL_SCREEN_INTENT</code>, <code>POST_NOTIFICATIONS</code>, <code>FOREGROUND_SERVICE_MEDIA_PLAYBACK</code>, <code>FOREGROUND_SERVICE_HEALTH</code>, <code>VIBRATE</code>, <code>WAKE_LOCK</code>, <code>RECEIVE_BOOT_COMPLETED</code>):</strong> se utilizan estrictamente para garantizar que la alarma suene, vibre, se muestre en pantalla completa aunque el reloj esté bloqueado y se restaure tras un reinicio.</li>
+      </ul>
+
+      <h3>3. Almacenamiento local y eliminación de datos</h3>
+      <p>SleepAlarm guarda únicamente en el almacenamiento privado del reloj (<strong>Jetpack DataStore</strong>):</p>
+      <ul>
+        <li>Preferencias de usuario (duración objetivo, hora límite, perfiles, vibración, posponer, ventana inteligente y recordatorio).</li>
+        <li>Estado de la alarma activa.</li>
+        <li>Historial local de las últimas <strong>7 noches</strong>.</li>
+        <li>Registro local de los últimos <strong>12 eventos de diagnóstico del sensor</strong>.</li>
+      </ul>
+      <p>Puedes borrar el historial y el diagnóstico en cualquier momento desde la propia aplicación (<em>Historial</em> → borrar / <em>Ajustes → Diagnóstico del sensor</em> → <em>Borrar registro</em>), o eliminar todos los datos desde los ajustes del sistema o desinstalando la aplicación.</p>
+
+      <h3>4. Privacidad de menores</h3>
+      <p>SleepAlarm está destinada a usuarios <strong>mayores de 18 años</strong> y no recopila conscientemente datos de menores.</p>
+
+      <h3>5. Cambios y contacto</h3>
+      <p>Si esta política cambia en el futuro, la versión actualizada se publicará en esta misma página indicando la nueva fecha de vigencia. Para cualquier consulta, escribe a <a href="mailto:jcantero1998@gmail.com">jcantero1998@gmail.com</a>.</p>
+    </section>
+
+    <section id="en" lang="en">
+      <h2>English</h2>
+      <p>SleepAlarm is a standalone Wear OS app designed to detect when you fall asleep and adjust your alarm to wake you up after a target sleep duration, always respecting a safety fallback time.</p>
+
+      <h3>1. Data We Collect or Share</h3>
+      <p><strong>None.</strong> SleepAlarm operates <strong>100% locally</strong> on your watch:</p>
+      <ul>
+        <li>It does <strong>not</strong> request the <code>INTERNET</code> permission.</li>
+        <li>It has <strong>no</strong> servers, user accounts, or cloud sync.</li>
+        <li>It contains <strong>no</strong> ads, advertising IDs, or third-party analytics/tracking SDKs.</li>
+        <li>It does <strong>not</strong> sell, rent, or share any personal or health data with anyone.</li>
+      </ul>
+
+      <h3>2. Sensors and Health Data Processed Locally</h3>
+      <p>All data is processed strictly on-device and never leaves your watch:</p>
+      <ul>
+        <li><strong>Physical activity and sleep detection (<code>ACTIVITY_RECOGNITION</code> and AndroidX Health Services <code>USER_ACTIVITY_ASLEEP</code>):</strong> used only while an alarm is armed to detect sleep onset (<code>info.stateChangeTime</code>) and calculate your wake-up time. The listener is unregistered as soon as sleep is detected.</li>
+        <li><strong>Optional heart rate (<code>READ_HEART_RATE</code> / <code>READ_HEALTH_DATA_IN_BACKGROUND</code>, and <code>BODY_SENSORS</code> / <code>BODY_SENSORS_BACKGROUND</code> on older versions):</strong> used passively via AndroidX Health Services solely to improve <code>USER_ACTIVITY_ASLEEP</code> detection reliability on Wear OS. Your heart-rate history is not stored.</li>
+        <li><strong>Accelerometer (optional):</strong> used only during the final 15–30 minutes before wake-up if you manually enable the <strong>Smart Window</strong> option in <em>Settings</em>.</li>
+        <li><strong>Exact alarms, notifications, and foreground services (<code>USE_EXACT_ALARM</code>, <code>USE_FULL_SCREEN_INTENT</code>, <code>POST_NOTIFICATIONS</code>, <code>FOREGROUND_SERVICE_MEDIA_PLAYBACK</code>, <code>FOREGROUND_SERVICE_HEALTH</code>, <code>VIBRATE</code>, <code>WAKE_LOCK</code>, <code>RECEIVE_BOOT_COMPLETED</code>):</strong> used strictly to ensure the alarm rings, vibrates, displays full screen on a locked watch, and survives device reboots.</li>
+      </ul>
+
+      <h3>3. Local Storage and Data Deletion</h3>
+      <p>SleepAlarm stores data exclusively in private on-device storage (<strong>Jetpack DataStore</strong>):</p>
+      <ul>
+        <li>User preferences (target duration, fallback time, profiles, vibration, snooze, smart window, and bedtime reminder).</li>
+        <li>Current active alarm state.</li>
+        <li>Local history of the last <strong>7 nights</strong>.</li>
+        <li>Local log of the last <strong>12 sensor diagnostic events</strong>.</li>
+      </ul>
+      <p>You can delete history and diagnostics anytime inside the app (<em>History</em> → clear / <em>Settings → Sensor diagnostics</em> → <em>Clear log</em>), or erase all app data via Wear OS system settings or by uninstalling the app.</p>
+
+      <h3>4. Children's Privacy</h3>
+      <p>SleepAlarm is intended for users <strong>aged 18 and over</strong> and does not knowingly collect any data from children.</p>
+
+      <h3>5. Changes and Contact</h3>
+      <p>Any future updates to this policy will be posted on this page with an updated effective date. For questions, contact <a href="mailto:jcantero1998@gmail.com">jcantero1998@gmail.com</a>.</p>
+    </section>
+
+    <footer>
+      SleepAlarm (<code>com.sleepalarm.app</code>) · <a href="https://github.com/jcantero1998/sleep-alarm-wear" target="_blank" rel="noopener">github.com/jcantero1998/sleep-alarm-wear</a>
+    </footer>
+  </main>
+</body>
+</html>
