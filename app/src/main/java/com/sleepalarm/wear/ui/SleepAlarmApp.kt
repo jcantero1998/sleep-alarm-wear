@@ -65,12 +65,15 @@ fun SleepAlarmApp(
         )
     }
 
-    LaunchedEffect(state.status, state.finalWakeUpInstant) {
+    LaunchedEffect(state.status, state.finalWakeUpInstant, isAmbient) {
         val target = state.finalWakeUpInstant
         if (state.status == AlarmStatus.SLEEP_DETECTED && target != null) {
-            while (true) {
-                remainingDuration = viewModel.calculateRemainingUntil(target)
-                delay(30_000L)
+            remainingDuration = viewModel.calculateRemainingUntil(target)
+            if (!isAmbient) {
+                while (true) {
+                    delay(30_000L)
+                    remainingDuration = viewModel.calculateRemainingUntil(target)
+                }
             }
         } else {
             remainingDuration = null

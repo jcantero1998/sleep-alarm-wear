@@ -4,7 +4,7 @@ Aplicación nativa e independiente (*standalone*) para **Wear OS** escrita en **
 
 - **Application ID:** `com.sleepalarm.app`
 - **Namespace Kotlin:** `com.sleepalarm.wear`
-- **Versión actual:** `1.1.0` (`versionCode = 4`)
+- **Versión actual:** `1.1.1` (`versionCode = 5`)
 
 ---
 
@@ -14,10 +14,9 @@ Aplicación nativa e independiente (*standalone*) para **Wear OS** escrita en **
   - `IDLE`: perfiles rápidos (`L–V` / `Fin de sem.`), selector rotatorio con presets de ciclos (`6h`, `7h 30m`, `9h`), vista previa de la hora estimada de despertar y acceso a **Siesta rápida**, **Historial** y **Ajustes**.
   - `ARMED`: indica que está esperando la detección del sueño, duración objetivo, hora límite garantizada y botón **Cancelar**.
   - `SLEEP_DETECTED`: muestra la hora exacta detectada de inicio de sueño (`info.stateChangeTime`), la hora final calculada, cuenta atrás en vivo y compatibilidad con modo ambiente (AOD).
-- **Detección híbrida de sueño (en muñeca + Health Services):**
-  - Al pulsar **Crear alarma** se programa de inmediato la alarma de seguridad con `AlarmManager.setAlarmClock()` (soportando cruce de medianoche), se registra `SleepDetectionService` (`PassiveListenerService`, incluyendo `HEART_RATE_BPM` cuando el usuario concede permisos de frecuencia cardíaca en primer y segundo plano) y se arranca `SleepOnsetMonitoringService` (`FOREGROUND_SERVICE_HEALTH`).
-  - `SleepOnsetDetector` analiza en el reloj la actigrafía del acelerómetro (EMA por minuto), la caída de frecuencia cardíaca respecto a la línea base despierto (`≥ 6%` y `≥ 4 bpm` frente a 4 min iniciales), el sensor `TYPE_LOW_LATENCY_OFFBODY_DETECT` y el encendido de pantalla (`ACTION_SCREEN_ON`). Confirma el inicio de sueño tras 15 min de quietud con caída de FC (`ONSET_HR`, 10 min en siesta) o 25 min solo por quietud (`ONSET_ACT`, 15 min en siesta), tolerando un breve cambio de postura y retrocediendo `sleepStart` al minuto 0 de quietud.
-  - Al confirmarse el sueño (por detector en muñeca o por `UserActivityState.USER_ACTIVITY_ASLEEP` si llegara antes en estado `ARMED`), calcula `finalWakeUp = min(sleepStart + targetDuration, fallbackInstant)`, sobrescribe la alarma en `AlarmManager`, detiene los sensores activos y el *flush* periódico. Si la confirmación vino del detector en muñeca, deja `PassiveListenerService` escuchando pasivamente para diagnóstico sin sobrescribir la alarma.
+- **Detección pasiva de bajo consumo (Health Services):**
+  - Al pulsar **Crear alarma** se programa de inmediato la alarma de seguridad con `AlarmManager.setAlarmClock()` (soportando cruce de medianoche) y se registra `SleepDetectionService` (`PassiveListenerService`) en modo pasivo —sin `PARTIAL_WAKE_LOCK` ni sensores activos continuos— incluyendo `DataType.HEART_RATE_BPM` cuando el usuario concede permisos de frecuencia cardíaca en primer y segundo plano (`REGISTER_OK` registra `with_hr` o `activity_only`).
+  - Al recibir `UserActivityState.USER_ACTIVITY_ASLEEP` en estado `ARMED`, usa estrictamente `info.stateChangeTime` (la hora retroactiva real de inicio del sueño), calcula `finalWakeUp = min(sleepStart + targetDuration, fallbackInstant)`, sobrescribe la alarma en `AlarmManager`, cancela los *flushes* periódicos y desregistra el listener inmediatamente para dejar el consumo de batería prácticamente a cero durante el resto de la noche.
 - **Flush periódico y Diagnóstico del sensor:**
   - Mientras está en `ARMED`, `SleepFlushReceiver` programa llamadas a `passiveMonitoringClient.flushAsync()` con `setExactAndAllowWhileIdle` (cada 30 min en modo noche / 10 min en siesta) para evitar que el coprocesador (MCU) retenga eventos durante **Modo descanso / Doze**.
   - Pantalla **Ajustes → Diagnóstico del sensor** (`SensorDiagnosticsScreen`) con los estados reportados por `supportedUserActivityStates`, estado de optimización de batería, botón **Forzar flush ahora** y registro de los últimos 12 eventos reales recibidos (`REGISTER_OK/ERR`, `FLUSH_OK/ERR`, `MANUAL_FLUSH_OK/ERR`, `PASSIVE`, `ASLEEP`, `UNKNOWN`, `PERM_LOST`).
@@ -57,7 +56,6 @@ app/src/main/java/com/sleepalarm/wear/
 │   ├── SensorDiagnosticEvent.kt
 │   ├── SleepAlarmState.kt
 │   ├── SleepHistoryEntry.kt
-│   ├── SleepOnsetDetector.kt
 │   ├── WakeUpCalculation.kt
 │   └── WakeUpTimeCalculator.kt
 ├── data/                           # DataStore y codecs
@@ -74,13 +72,10 @@ app/src/main/java/com/sleepalarm/wear/
 │   ├── SleepAlarmCoordinator.kt
 │   ├── SleepMonitorManager.kt
 │   ├── SleepMonitoring.kt
-│   ├── SleepOnsetMonitorManager.kt
-│   ├── SleepOnsetMonitoring.kt
 │   └── WearSurfaceUpdater.kt
 ├── service/                        # Servicios en primer plano y Health Services
 │   ├── AlarmRingingService.kt
 │   ├── SleepDetectionService.kt
-│   ├── SleepOnsetMonitoringService.kt
 │   └── SmartWakeWindowService.kt
 ├── receiver/                       # AlarmManager y boot
 │   ├── AlarmTriggerReceiver.kt
@@ -101,7 +96,7 @@ app/src/main/java/com/sleepalarm/wear/
     ├── components/
     ├── screens/
     └── theme/
-app/src/test/                       # 63 tests unitarios (JUnit)
+app/src/test/                       # 54 tests unitarios (JUnit)
 store-assets/                       # Icono, gráfico y capturas opacas para Play Store
 ```
 
@@ -115,7 +110,7 @@ Configura `JAVA_HOME` y `ANDROID_HOME` (ajustando rutas si tu entorno difiere):
 $env:JAVA_HOME = 'C:\Program Files\Android\Android Studio\jbr'
 $env:ANDROID_HOME = "$env:LOCALAPPDATA\Android\Sdk"
 
-# Tests unitarios (63/63) y compilación Debug
+# Tests unitarios (54/54) y compilación Debug
 .\gradlew.bat testDebugUnitTest assembleDebug --console=plain
 ```
 
@@ -143,4 +138,4 @@ El bundle firmado se genera en `app\build\outputs\bundle\release\app-release.aab
   - Botón **Simular sueño (-10m)** en la pantalla `ARMED` para probar el flujo completo sin esperar la detección real.
   - Botón **Probar alarma ahora** en **Ajustes** para verificar sonido, vibración y pantalla de alarma.
 - En todos los builds (incluyendo release):
-  - **Ajustes → Diagnóstico del sensor** permite comprobar las capacidades del reloj, hacer `Forzar flush ahora` y revisar los últimos eventos recibidos por `SleepDetectionService` y el detector en muñeca (`ONSET_START`, `ONSET_HR`, `ONSET_ACT`, `OFF_BODY`).
+  - **Ajustes → Diagnóstico del sensor** permite comprobar las capacidades del reloj, hacer `Forzar flush ahora` y revisar los últimos eventos recibidos por `SleepDetectionService` (`REGISTER_OK` con `with_hr`/`activity_only`, `FLUSH_OK/ERR`, `PASSIVE`, `ASLEEP`, `PERM_LOST`).

@@ -268,10 +268,15 @@ private fun DiagnosticEventRow(event: SensorDiagnosticEvent) {
             )
         }
         event.detail?.let { detail ->
+            val detailColor = if (event.eventType.endsWith("ERR") || event.eventType == "PERM_LOST") {
+                MaterialTheme.colorScheme.error
+            } else {
+                MaterialTheme.colorScheme.onSurfaceVariant
+            }
             Text(
                 text = detail,
                 style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.error,
+                color = detailColor,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis
             )

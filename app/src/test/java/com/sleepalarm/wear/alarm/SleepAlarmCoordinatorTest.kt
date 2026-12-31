@@ -6,7 +6,6 @@ import com.sleepalarm.wear.domain.AlarmStatus
 import com.sleepalarm.wear.domain.SensorDiagnosticEvent
 import com.sleepalarm.wear.domain.SleepAlarmState
 import com.sleepalarm.wear.domain.SleepHistoryEntry
-import com.sleepalarm.wear.domain.SleepOnsetDecision
 import com.sleepalarm.wear.domain.VibrationPattern
 import com.sleepalarm.wear.domain.WakeUpTimeCalculator
 import kotlinx.coroutines.flow.Flow
@@ -37,7 +36,6 @@ class SleepAlarmCoordinatorTest {
         val scheduler = FakeAlarmScheduler()
         val monitor = FakeSleepMonitor()
         val updater = FakeSurfaceUpdater()
-        val onsetMonitor = FakeSleepOnsetMonitor()
         val clock = Clock.fixed(now, zoneId)
         val coordinator = SleepAlarmCoordinator(
             store = store,
@@ -45,10 +43,9 @@ class SleepAlarmCoordinatorTest {
             sleepMonitorManager = monitor,
             calculator = WakeUpTimeCalculator(clock),
             clock = clock,
-            surfaceUpdater = updater,
-            sleepOnsetMonitor = onsetMonitor
+            surfaceUpdater = updater
         )
-        return Fixture(coordinator, store, scheduler, monitor, updater, onsetMonitor)
+        return Fixture(coordinator, store, scheduler, monitor, updater)
     }
 
     @Test
@@ -233,6 +230,27 @@ class SleepAlarmCoordinatorTest {
     }
 
     @Test
+    fun restoreAfterBoot_whenExpiredLongAgo_resetsIdleWithoutRinging() = runTest {
+        val wakeUp = instantAt(day2, LocalTime.of(7, 0))
+        val f = buildFixture(
+            now = instantAt(day2, LocalTime.of(9, 30)),
+            initialState = SleepAlarmState(
+                status = AlarmStatus.SLEEP_DETECTED,
+                sleepStartInstant = instantAt(day1, LocalTime.of(23, 0)),
+                finalWakeUpInstant = wakeUp
+            )
+        )
+
+        f.coordinator.restoreAfterBoot()
+
+        assertEquals(0, f.scheduler.immediateTriggers)
+        assertTrue(f.scheduler.scheduled.isEmpty())
+        assertEquals(AlarmStatus.IDLE, f.store.current.status)
+        assertEquals(1, f.scheduler.cancelCalls)
+        assertEquals(1, f.monitor.unregisterCalls)
+    }
+
+    @Test
     fun armNap_schedulesNapFallbackAndUsesNapDurationWithoutOverwritingNightlyTarget() = runTest {
         val f = buildFixture(
             now = instantAt(day1, LocalTime.of(15, 0)),
@@ -413,6 +431,7 @@ class SleepAlarmCoordinatorTest {
 
         assertEquals(listOf(instantAt(day1, LocalTime.of(23, 30))), f.scheduler.sleepFlushes)
         assertEquals("REGISTER_OK", f.store.diagnostics.first().eventType)
+        assertEquals("with_hr", f.store.diagnostics.first().detail)
     }
 
     @Test
@@ -490,67 +509,12 @@ class SleepAlarmCoordinatorTest {
         assertEquals("MANUAL_FLUSH_OK", f.store.diagnostics.first().eventType)
     }
 
-    @Test
-    fun onWristSleepDetected_schedulesWakeUpLogsAndIgnoresLaterHealthServicesEvent() = runTest {
-        val fallback = instantAt(day2, LocalTime.of(9, 0))
-        val sleepStart = instantAt(day1, LocalTime.of(23, 10))
-        val f = buildFixture(
-            now = instantAt(day1, LocalTime.of(23, 25)),
-            initialState = SleepAlarmState(
-                status = AlarmStatus.ARMED,
-                targetDurationMinutes = 480,
-                fallbackInstant = fallback
-            )
-        )
-
-        f.coordinator.onOnWristSleepDetected(
-            SleepOnsetDecision(
-                sleepStart = sleepStart,
-                method = SleepOnsetDecision.METHOD_HR,
-                stillMinutes = 15,
-                baselineHrBpm = 70,
-                confirmedHrBpm = 61
-            )
-        )
-
-        val expectedWake = instantAt(day2, LocalTime.of(7, 10))
-        assertEquals(AlarmStatus.SLEEP_DETECTED, f.store.current.status)
-        assertEquals(sleepStart, f.store.current.sleepStartInstant)
-        assertEquals(expectedWake, f.store.current.finalWakeUpInstant)
-        assertEquals(listOf(expectedWake), f.scheduler.scheduled)
-        assertEquals(1, f.onsetMonitor.stopCalls)
-        assertEquals(1, f.scheduler.cancelSleepFlushCalls)
-        // Health Services stays passively registered so diagnostics can observe if ASLEEP arrives later.
-        assertEquals(0, f.monitor.unregisterCalls)
-        assertEquals("ONSET_HR", f.store.diagnostics.first().eventType)
-        assertEquals("base=70->61bpm 15m", f.store.diagnostics.first().detail)
-
-        // Later Health Services ASLEEP event must NOT overwrite the alarm.
-        f.coordinator.onSleepDetected(instantAt(day2, LocalTime.of(1, 0)))
-        assertEquals(expectedWake, f.store.current.finalWakeUpInstant)
-    }
-
-    @Test
-    fun armAlarm_andRestoreAfterBoot_startOnWristMonitorAndCancelStopsIt() = runTest {
-        val f = buildFixture(now = instantAt(day1, LocalTime.of(23, 0)))
-
-        f.coordinator.armAlarm()
-        assertEquals(1, f.onsetMonitor.startCalls)
-
-        f.coordinator.restoreAfterBoot()
-        assertEquals(2, f.onsetMonitor.startCalls)
-
-        f.coordinator.cancelAlarm()
-        assertEquals(1, f.onsetMonitor.stopCalls)
-    }
-
     private data class Fixture(
         val coordinator: SleepAlarmCoordinator,
         val store: FakeSleepAlarmStore,
         val scheduler: FakeAlarmScheduler,
         val monitor: FakeSleepMonitor,
-        val updater: FakeSurfaceUpdater,
-        val onsetMonitor: FakeSleepOnsetMonitor
+        val updater: FakeSurfaceUpdater
     )
 
     private class FakeSleepAlarmStore(initial: SleepAlarmState) : SleepAlarmStore {
@@ -742,10 +706,11 @@ class SleepAlarmCoordinatorTest {
         var flushCalls = 0
         var supported = true
         var supportedStates = listOf("USER_ACTIVITY_ASLEEP", "USER_ACTIVITY_PASSIVE")
+        var registerMode = "with_hr"
 
-        override suspend fun registerSleepListener(): Result<Unit> {
+        override suspend fun registerSleepListener(): Result<String> {
             registerCalls++
-            return Result.success(Unit)
+            return Result.success(registerMode)
         }
 
         override suspend fun unregisterSleepListener() {
@@ -767,20 +732,6 @@ class SleepAlarmCoordinatorTest {
         var updateCalls = 0
         override fun requestUpdate() {
             updateCalls++
-        }
-    }
-
-    private class FakeSleepOnsetMonitor : SleepOnsetMonitoring {
-        var startCalls = 0
-        var stopCalls = 0
-
-        override fun startMonitoring(deadline: Instant, isNapMode: Boolean): Boolean {
-            startCalls++
-            return true
-        }
-
-        override fun stopMonitoring() {
-            stopCalls++
         }
     }
 }

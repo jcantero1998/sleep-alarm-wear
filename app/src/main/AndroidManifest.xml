@@ -71,11 +71,6 @@
             android:exported="false"
             android:foregroundServiceType="health" />
 
-        <service
-            android:name=".service.SleepOnsetMonitoringService"
-            android:exported="false"
-            android:foregroundServiceType="health" />
-
         <receiver
             android:name=".receiver.AlarmTriggerReceiver"
             android:exported="false" />

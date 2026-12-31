@@ -18,7 +18,7 @@ class SleepMonitorManager(context: Context) : SleepMonitoring {
     private val passiveMonitoringClient =
         HealthServices.getClient(appContext).passiveMonitoringClient
 
-    override suspend fun registerSleepListener(): Result<Unit> = runCatching {
+    override suspend fun registerSleepListener(): Result<String> = runCatching {
         val includeHeartRate = canRequestBackgroundHeartRate()
         if (includeHeartRate) {
             val withHrConfig = PassiveListenerConfig.builder()
@@ -29,7 +29,7 @@ class SleepMonitorManager(context: Context) : SleepMonitoring {
                 passiveMonitoringClient
                     .setPassiveListenerServiceAsync(SleepDetectionService::class.java, withHrConfig)
                     .await()
-                return@runCatching Unit
+                return@runCatching MODE_WITH_HR
             } catch (error: Exception) {
                 Log.w(TAG, "No se pudo registrar HEART_RATE_BPM pasivo; usando solo UserActivityInfo", error)
             }
@@ -41,7 +41,7 @@ class SleepMonitorManager(context: Context) : SleepMonitoring {
         passiveMonitoringClient
             .setPassiveListenerServiceAsync(SleepDetectionService::class.java, config)
             .await()
-        Unit
+        MODE_ACTIVITY_ONLY
     }.onFailure { error ->
         Log.w(TAG, "No se pudo registrar PassiveListenerService", error)
     }
@@ -105,6 +105,8 @@ class SleepMonitorManager(context: Context) : SleepMonitoring {
 
     private companion object {
         const val TAG = "SleepMonitorManager"
+        const val MODE_WITH_HR = "with_hr"
+        const val MODE_ACTIVITY_ONLY = "activity_only"
         const val PERMISSION_READ_HEART_RATE = "android.permission.health.READ_HEART_RATE"
         const val PERMISSION_READ_HEALTH_DATA_IN_BACKGROUND =
             "android.permission.health.READ_HEALTH_DATA_IN_BACKGROUND"
