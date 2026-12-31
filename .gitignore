@@ -10,3 +10,7 @@ keystore.properties
 *.iml
 .DS_Store
 captures/
+
+# Google Play API service account keys
+*service-account*.json
+play-service-account.json
