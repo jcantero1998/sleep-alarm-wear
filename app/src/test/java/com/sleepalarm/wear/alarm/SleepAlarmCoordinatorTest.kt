@@ -573,15 +573,61 @@ class SleepAlarmCoordinatorTest {
 
         val result = f.coordinator.armAlarm()
 
-        val expectedWake = instantAt(day2, LocalTime.of(8, 12))
+        // cachedSleepStart (00:12) is slightly before armedAt (00:17), so effective start clamps to 00:17.
+        val expectedWake = instantAt(day2, LocalTime.of(8, 17))
         assertTrue(result.isSuccess)
         assertEquals(AlarmStatus.SLEEP_DETECTED, f.store.current.status)
+        assertEquals(instantAt(day2, LocalTime.of(0, 17)), f.store.current.sleepStartInstant)
         assertEquals(expectedWake, f.store.current.finalWakeUpInstant)
         assertEquals(expectedWake, f.scheduler.scheduled.last())
         assertEquals(1, f.monitor.unregisterCalls)
         assertTrue(f.scheduler.sleepFlushes.isEmpty())
         assertEquals("REGISTER_OK", f.store.diagnostics.first().eventType)
         assertTrue(f.store.diagnostics.any { it.eventType == "ALARM_SET" })
+    }
+
+    @Test
+    fun onSleepDetected_whenStaleMoreThan2HoursBeforeArm_ignoresAndLogsAsleepStale() = runTest {
+        val armedAt = instantAt(day2, LocalTime.of(0, 15))
+        val fallback = instantAt(day2, LocalTime.of(9, 0))
+        val f = buildFixture(
+            now = armedAt,
+            initialState = SleepAlarmState(
+                status = AlarmStatus.ARMED,
+                targetDurationMinutes = 480,
+                fallbackInstant = fallback,
+                armedAtInstant = armedAt
+            )
+        )
+
+        f.coordinator.onSleepDetected(instantAt(day1, LocalTime.of(16, 0)))
+
+        assertEquals(AlarmStatus.ARMED, f.store.current.status)
+        assertEquals(0, f.scheduler.immediateTriggers)
+        assertTrue(f.scheduler.scheduled.isEmpty())
+        assertEquals(0, f.monitor.unregisterCalls)
+        assertEquals("ASLEEP_STALE", f.store.diagnostics.first().eventType)
+    }
+
+    @Test
+    fun onSleepDetected_whenSlightlyBeforeArm_clampsToArmedAtSoFullDurationIsSlept() = runTest {
+        val armedAt = instantAt(day2, LocalTime.of(0, 15))
+        val fallback = instantAt(day2, LocalTime.of(10, 0))
+        val f = buildFixture(
+            now = instantAt(day2, LocalTime.of(0, 30)),
+            initialState = SleepAlarmState(
+                status = AlarmStatus.ARMED,
+                targetDurationMinutes = 480,
+                fallbackInstant = fallback,
+                armedAtInstant = armedAt
+            )
+        )
+
+        f.coordinator.onSleepDetected(instantAt(day1, LocalTime.of(23, 55)))
+
+        assertEquals(AlarmStatus.SLEEP_DETECTED, f.store.current.status)
+        assertEquals(armedAt, f.store.current.sleepStartInstant)
+        assertEquals(instantAt(day2, LocalTime.of(8, 15)), f.store.current.finalWakeUpInstant)
     }
 
     @Test
@@ -660,10 +706,11 @@ class SleepAlarmCoordinatorTest {
             stateFlow.value = stateFlow.value.copy(smartWakeWindowMinutes = minutes)
         }
 
-        override suspend fun saveArmed(fallbackInstant: Instant) {
+        override suspend fun saveArmed(fallbackInstant: Instant, armedAtInstant: Instant) {
             stateFlow.value = stateFlow.value.copy(
                 status = AlarmStatus.ARMED,
                 fallbackInstant = fallbackInstant,
+                armedAtInstant = armedAtInstant,
                 isNapMode = false,
                 activeTargetDurationMinutes = null,
                 sleepStartInstant = null,
@@ -671,10 +718,15 @@ class SleepAlarmCoordinatorTest {
             )
         }
 
-        override suspend fun saveArmedNap(napMinutes: Int, fallbackInstant: Instant) {
+        override suspend fun saveArmedNap(
+            napMinutes: Int,
+            fallbackInstant: Instant,
+            armedAtInstant: Instant
+        ) {
             stateFlow.value = stateFlow.value.copy(
                 status = AlarmStatus.ARMED,
                 fallbackInstant = fallbackInstant,
+                armedAtInstant = armedAtInstant,
                 isNapMode = true,
                 activeTargetDurationMinutes = napMinutes,
                 sleepStartInstant = null,
@@ -706,6 +758,7 @@ class SleepAlarmCoordinatorTest {
             stateFlow.value = stateFlow.value.copy(
                 status = AlarmStatus.IDLE,
                 fallbackInstant = null,
+                armedAtInstant = null,
                 sleepStartInstant = null,
                 finalWakeUpInstant = null
             )

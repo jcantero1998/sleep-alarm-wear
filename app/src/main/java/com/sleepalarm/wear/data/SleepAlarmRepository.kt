@@ -90,6 +90,7 @@ class SleepAlarmRepository(context: Context) : SleepAlarmStore {
             weekendFallbackHour = weekendHour,
             weekendFallbackMinute = weekendMinute,
             fallbackInstant = prefs[KEY_FALLBACK_EPOCH_MILLIS]?.let(Instant::ofEpochMilli),
+            armedAtInstant = prefs[KEY_ARMED_AT_EPOCH_MILLIS]?.let(Instant::ofEpochMilli),
             sleepStartInstant = prefs[KEY_SLEEP_START_EPOCH_MILLIS]?.let(Instant::ofEpochMilli),
             finalWakeUpInstant = prefs[KEY_FINAL_WAKEUP_EPOCH_MILLIS]?.let(Instant::ofEpochMilli),
             sleepDetectionDelayMinutes = prefs[KEY_SLEEP_DETECTION_DELAY_MINUTES],
@@ -238,10 +239,11 @@ class SleepAlarmRepository(context: Context) : SleepAlarmStore {
         }
     }
 
-    override suspend fun saveArmed(fallbackInstant: Instant) {
+    override suspend fun saveArmed(fallbackInstant: Instant, armedAtInstant: Instant) {
         dataStore.edit { prefs ->
             prefs[KEY_STATUS] = AlarmStatus.ARMED.name
             prefs[KEY_FALLBACK_EPOCH_MILLIS] = fallbackInstant.toEpochMilli()
+            prefs[KEY_ARMED_AT_EPOCH_MILLIS] = armedAtInstant.toEpochMilli()
             prefs[KEY_IS_NAP_MODE] = false
             prefs.remove(KEY_ACTIVE_TARGET_DURATION_MINUTES)
             prefs.remove(KEY_SLEEP_START_EPOCH_MILLIS)
@@ -250,10 +252,15 @@ class SleepAlarmRepository(context: Context) : SleepAlarmStore {
         }
     }
 
-    override suspend fun saveArmedNap(napMinutes: Int, fallbackInstant: Instant) {
+    override suspend fun saveArmedNap(
+        napMinutes: Int,
+        fallbackInstant: Instant,
+        armedAtInstant: Instant
+    ) {
         dataStore.edit { prefs ->
             prefs[KEY_STATUS] = AlarmStatus.ARMED.name
             prefs[KEY_FALLBACK_EPOCH_MILLIS] = fallbackInstant.toEpochMilli()
+            prefs[KEY_ARMED_AT_EPOCH_MILLIS] = armedAtInstant.toEpochMilli()
             prefs[KEY_IS_NAP_MODE] = true
             prefs[KEY_ACTIVE_TARGET_DURATION_MINUTES] = napMinutes
             prefs.remove(KEY_SLEEP_START_EPOCH_MILLIS)
@@ -292,6 +299,7 @@ class SleepAlarmRepository(context: Context) : SleepAlarmStore {
             prefs[KEY_IS_NAP_MODE] = false
             prefs.remove(KEY_ACTIVE_TARGET_DURATION_MINUTES)
             prefs.remove(KEY_FALLBACK_EPOCH_MILLIS)
+            prefs.remove(KEY_ARMED_AT_EPOCH_MILLIS)
             prefs.remove(KEY_SLEEP_START_EPOCH_MILLIS)
             prefs.remove(KEY_FINAL_WAKEUP_EPOCH_MILLIS)
             prefs.remove(KEY_SLEEP_DETECTION_DELAY_MINUTES)
@@ -341,6 +349,7 @@ class SleepAlarmRepository(context: Context) : SleepAlarmStore {
         val KEY_WEEKEND_FALLBACK_HOUR = intPreferencesKey("weekend_fallback_hour")
         val KEY_WEEKEND_FALLBACK_MINUTE = intPreferencesKey("weekend_fallback_minute")
         val KEY_FALLBACK_EPOCH_MILLIS = longPreferencesKey("fallback_epoch_millis")
+        val KEY_ARMED_AT_EPOCH_MILLIS = longPreferencesKey("armed_at_epoch_millis")
         val KEY_SLEEP_START_EPOCH_MILLIS = longPreferencesKey("sleep_start_epoch_millis")
         val KEY_FINAL_WAKEUP_EPOCH_MILLIS = longPreferencesKey("final_wakeup_epoch_millis")
         val KEY_SLEEP_DETECTION_DELAY_MINUTES = intPreferencesKey("sleep_detection_delay_minutes")

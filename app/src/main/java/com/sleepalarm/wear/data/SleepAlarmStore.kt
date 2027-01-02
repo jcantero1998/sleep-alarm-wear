@@ -24,8 +24,12 @@ interface SleepAlarmStore {
     suspend fun updateBedtimeReminderEnabled(enabled: Boolean)
     suspend fun updateBedtimeReminderTime(hour: Int, minute: Int)
     suspend fun updateSmartWakeWindowMinutes(minutes: Int)
-    suspend fun saveArmed(fallbackInstant: Instant)
-    suspend fun saveArmedNap(napMinutes: Int, fallbackInstant: Instant)
+    suspend fun saveArmed(fallbackInstant: Instant, armedAtInstant: Instant = Instant.now())
+    suspend fun saveArmedNap(
+        napMinutes: Int,
+        fallbackInstant: Instant,
+        armedAtInstant: Instant = Instant.now()
+    )
     suspend fun saveSleepDetected(
         sleepStart: Instant,
         finalWakeUp: Instant,

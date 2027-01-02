@@ -25,6 +25,7 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import com.sleepalarm.wear.R
 import com.sleepalarm.wear.SleepAlarmApplication
+import com.sleepalarm.wear.domain.SleepAlarmState
 import com.sleepalarm.wear.domain.VibrationPattern
 import com.sleepalarm.wear.ui.AlarmRingActivity
 import com.sleepalarm.wear.ui.MainActivity
@@ -113,11 +114,13 @@ class AlarmRingingService : Service() {
             }
             if (!isRinging) return@launch
 
-            val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-            try {
-                manager.notify(NOTIFICATION_ID, buildAlarmNotification(state.snoozeMinutes))
-            } catch (e: SecurityException) {
-                Log.w(TAG, "Sin permiso para actualizar la notificación de alarma", e)
+            if (state.snoozeMinutes != SleepAlarmState.DEFAULT_SNOOZE_MINUTES) {
+                val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+                try {
+                    manager.notify(NOTIFICATION_ID, buildAlarmNotification(state.snoozeMinutes))
+                } catch (e: SecurityException) {
+                    Log.w(TAG, "Sin permiso para actualizar la notificación de alarma", e)
+                }
             }
 
             if (!state.vibrateOnly) {
@@ -234,6 +237,7 @@ class AlarmRingingService : Service() {
             .setCategory(NotificationCompat.CATEGORY_ALARM)
             .setPriority(NotificationCompat.PRIORITY_MAX)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
             .setOngoing(true)
             .setAutoCancel(false)
             .setFullScreenIntent(fullScreenPendingIntent, true)

@@ -25,12 +25,13 @@ class SleepAlarmCoordinator(
     suspend fun armAlarm(): Result<Unit> {
         val fallbackInstant = mutex.withLock {
             val currentState = store.getCurrentState()
-            val fallback = calculator.calculateFallbackInstant(currentState.fallbackTime)
+            val now = clock.instant()
+            val fallback = calculator.calculateFallbackInstant(currentState.fallbackTime, now)
 
             alarmScheduler.scheduleAlarm(fallback)
             scheduleOrCancelPreAlarm(fallback)
             scheduleOrCancelSmartWakeWindow(fallback, currentState.copy(isNapMode = false))
-            store.saveArmed(fallback)
+            store.saveArmed(fallback, now)
             surfaceUpdater.requestUpdate()
             fallback
         }
@@ -42,11 +43,12 @@ class SleepAlarmCoordinator(
         bufferMinutes: Int = SleepAlarmState.DEFAULT_NAP_BUFFER_MINUTES
     ): Result<Unit> {
         val fallbackInstant = mutex.withLock {
-            val fallback = calculator.calculateNapFallbackInstant(napMinutes, bufferMinutes)
+            val now = clock.instant()
+            val fallback = calculator.calculateNapFallbackInstant(napMinutes, bufferMinutes, now)
             alarmScheduler.scheduleAlarm(fallback)
             scheduleOrCancelPreAlarm(fallback)
             alarmScheduler.cancelSmartWakeWindow()
-            store.saveArmedNap(napMinutes, fallback)
+            store.saveArmedNap(napMinutes, fallback, now)
             surfaceUpdater.requestUpdate()
             fallback
         }
@@ -83,7 +85,8 @@ class SleepAlarmCoordinator(
 
     suspend fun onSleepDetected(
         sleepStart: Instant,
-        deferUnregister: Boolean = false
+        deferUnregister: Boolean = false,
+        allowBeforeArm: Boolean = false
     ) {
         val didTransition = mutex.withLock {
             val currentState = store.getCurrentState()
@@ -91,16 +94,37 @@ class SleepAlarmCoordinator(
                 return@withLock false
             }
 
+            val now = clock.instant()
+            val armedAt = currentState.armedAtInstant
+            val effectiveSleepStart = if (
+                !allowBeforeArm &&
+                armedAt != null &&
+                sleepStart.isBefore(armedAt)
+            ) {
+                if (Duration.between(sleepStart, armedAt) > MAX_PRE_ARM_LOOKBACK) {
+                    store.recordSensorDiagnostic(
+                        SensorDiagnosticEvent(
+                            receivedAtEpochMillis = now.toEpochMilli(),
+                            eventType = "ASLEEP_STALE",
+                            stateChangeEpochMillis = sleepStart.toEpochMilli()
+                        )
+                    )
+                    return@withLock false
+                }
+                armedAt
+            } else {
+                sleepStart
+            }
+
             val fallbackInstant = currentState.fallbackInstant
                 ?: calculator.calculateFallbackInstant(currentState.fallbackTime)
             val calculation = calculator.calculateWakeUp(
-                sleepStart = sleepStart,
+                sleepStart = effectiveSleepStart,
                 targetDuration = currentState.effectiveTargetDuration,
                 fallbackInstant = fallbackInstant
             )
 
-            val now = clock.instant()
-            val detectionDelayMinutes = Duration.between(sleepStart, now)
+            val detectionDelayMinutes = Duration.between(effectiveSleepStart, now)
                 .toMinutes()
                 .coerceAtLeast(0)
                 .toInt()
@@ -407,5 +431,6 @@ class SleepAlarmCoordinator(
 
     private companion object {
         val MAX_BOOT_TRIGGER_DELAY: Duration = Duration.ofMinutes(15)
+        val MAX_PRE_ARM_LOOKBACK: Duration = Duration.ofHours(2)
     }
 }

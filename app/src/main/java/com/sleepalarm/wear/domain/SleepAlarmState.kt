@@ -17,6 +17,7 @@ data class SleepAlarmState(
     val weekendFallbackHour: Int = DEFAULT_WEEKEND_FALLBACK_HOUR,
     val weekendFallbackMinute: Int = DEFAULT_WEEKEND_FALLBACK_MINUTE,
     val fallbackInstant: Instant? = null,
+    val armedAtInstant: Instant? = null,
     val sleepStartInstant: Instant? = null,
     val finalWakeUpInstant: Instant? = null,
     val sleepDetectionDelayMinutes: Int? = null,

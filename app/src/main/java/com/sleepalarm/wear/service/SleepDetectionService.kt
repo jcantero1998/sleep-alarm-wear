@@ -35,7 +35,7 @@ class SleepDetectionService : PassiveListenerService() {
             acquire(WAKE_LOCK_TIMEOUT_MS)
         }
 
-        var shouldUnregisterAsync = info.userActivityState == UserActivityState.USER_ACTIVITY_ASLEEP
+        var shouldUnregisterAsync = false
         var delegatedWakeLock = false
 
         try {
@@ -56,9 +56,9 @@ class SleepDetectionService : PassiveListenerService() {
                             sleepStart = info.stateChangeTime,
                             deferUnregister = true
                         )
-                    } else if (appContainer.repository.getCurrentState().status != AlarmStatus.ARMED) {
-                        shouldUnregisterAsync = true
                     }
+                    shouldUnregisterAsync =
+                        appContainer.repository.getCurrentState().status != AlarmStatus.ARMED
                 }
             }
         } catch (e: Exception) {
@@ -80,7 +80,9 @@ class SleepDetectionService : PassiveListenerService() {
                 delegatedWakeLock = true
                 appContainer.applicationScope.launch {
                     try {
-                        appContainer.sleepMonitorManager.unregisterSleepListener()
+                        if (appContainer.repository.getCurrentState().status != AlarmStatus.ARMED) {
+                            appContainer.sleepMonitorManager.unregisterSleepListener()
+                        }
                     } finally {
                         if (wakeLock.isHeld) {
                             wakeLock.release()

@@ -232,7 +232,10 @@ class MainViewModel(
     fun simulateSleepDetected() {
         viewModelScope.launch {
             val syntheticSleepStart = appContainer.clock.instant().minus(Duration.ofMinutes(10))
-            appContainer.coordinator.onSleepDetected(syntheticSleepStart)
+            appContainer.coordinator.onSleepDetected(
+                sleepStart = syntheticSleepStart,
+                allowBeforeArm = true
+            )
         }
     }
 

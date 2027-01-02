@@ -7,3 +7,4 @@
 
 -dontwarn androidx.health.services.**
 -keep class androidx.health.services.client.** { *; }
+-keepclassmembers enum com.sleepalarm.wear.domain.** { *; }
