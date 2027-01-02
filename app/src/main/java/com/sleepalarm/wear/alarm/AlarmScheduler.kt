@@ -4,6 +4,7 @@ import android.app.AlarmManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.util.Log
 import androidx.core.content.ContextCompat
 import com.sleepalarm.wear.receiver.AlarmTriggerReceiver
 import com.sleepalarm.wear.receiver.BedtimeReminderReceiver
@@ -65,10 +66,15 @@ class AlarmScheduler(private val context: Context) : AlarmScheduling {
         cancelPreAlarm()
         cancelSmartWakeWindow()
         cancelSleepFlush()
-        ContextCompat.startForegroundService(
-            appContext,
-            AlarmRingingService.createStartIntent(appContext)
-        )
+        try {
+            ContextCompat.startForegroundService(
+                appContext,
+                AlarmRingingService.createStartIntent(appContext)
+            )
+        } catch (error: Exception) {
+            Log.w(TAG, "No se pudo arrancar AlarmRingingService; reprogramando en 1s", error)
+            scheduleAlarm(Instant.now().plusSeconds(1))
+        }
     }
 
     override fun schedulePreAlarm(triggerAt: Instant) {
@@ -207,6 +213,7 @@ class AlarmScheduler(private val context: Context) : AlarmScheduling {
     }
 
     companion object {
+        private const val TAG = "AlarmScheduler"
         const val ACTION_ALARM_TRIGGERED = "com.sleepalarm.wear.ACTION_ALARM_TRIGGERED"
         const val ACTION_BEDTIME_REMINDER = "com.sleepalarm.wear.ACTION_BEDTIME_REMINDER"
         private const val REQUEST_CODE_ALARM = 1001

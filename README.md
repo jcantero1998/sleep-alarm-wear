@@ -4,7 +4,7 @@ Aplicación nativa e independiente (*standalone*) para **Wear OS** escrita en **
 
 - **Application ID:** `com.sleepalarm.app`
 - **Namespace Kotlin:** `com.sleepalarm.wear`
-- **Versión actual:** `1.1.1` (`versionCode = 5`)
+- **Versión actual:** `1.1.2` (`versionCode = 6`)
 
 ---
 
@@ -96,7 +96,7 @@ app/src/main/java/com/sleepalarm/wear/
     ├── components/
     ├── screens/
     └── theme/
-app/src/test/                       # 54 tests unitarios (JUnit)
+app/src/test/                       # 57 tests unitarios (JUnit)
 store-assets/                       # Icono, gráfico y capturas opacas para Play Store
 ```
 
@@ -110,7 +110,7 @@ Configura `JAVA_HOME` y `ANDROID_HOME` (ajustando rutas si tu entorno difiere):
 $env:JAVA_HOME = 'C:\Program Files\Android\Android Studio\jbr'
 $env:ANDROID_HOME = "$env:LOCALAPPDATA\Android\Sdk"
 
-# Tests unitarios (54/54) y compilación Debug
+# Tests unitarios (57/57) y compilación Debug
 .\gradlew.bat testDebugUnitTest assembleDebug --console=plain
 ```
 
@@ -138,4 +138,9 @@ El bundle firmado se genera en `app\build\outputs\bundle\release\app-release.aab
   - Botón **Simular sueño (-10m)** en la pantalla `ARMED` para probar el flujo completo sin esperar la detección real.
   - Botón **Probar alarma ahora** en **Ajustes** para verificar sonido, vibración y pantalla de alarma.
 - En todos los builds (incluyendo release):
-  - **Ajustes → Diagnóstico del sensor** permite comprobar las capacidades del reloj, hacer `Forzar flush ahora` y revisar los últimos eventos recibidos por `SleepDetectionService` (`REGISTER_OK` con `with_hr`/`activity_only`, `FLUSH_OK/ERR`, `PASSIVE`, `ASLEEP`, `PERM_LOST`).
+  - **Ajustes → Diagnóstico del sensor** permite comprobar las capacidades del reloj, hacer `Forzar flush ahora` y revisar los últimos eventos recibidos por `SleepDetectionService` (`REGISTER_OK` con `with_hr`/`activity_only`, `FLUSH_OK/ERR`, `PASSIVE`, `ASLEEP`, `ALARM_SET`, `SLEEP_ERR`, `PERM_LOST`).
+- En un **emulador Wear OS** (sin esperar a dormir):
+  - Tras armar la alarma y esperar ~5 s a que Health Services pase a `AVAILABLE`, puedes inyectar un inicio de sueño sintético y verificar `ASLEEP → ALARM_SET` y `dumpsys alarm` al instante:
+    ```powershell
+    adb shell am broadcast -a whs.synthetic.user.START_SLEEPING com.google.android.wearable.healthservices
+    ```

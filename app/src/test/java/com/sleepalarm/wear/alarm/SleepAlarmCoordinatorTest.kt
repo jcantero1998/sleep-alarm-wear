@@ -499,6 +499,92 @@ class SleepAlarmCoordinatorTest {
     }
 
     @Test
+    fun onSleepDetected_withDeferUnregister_persistsSchedulesLogsAlarmSetWithoutBlockingOnUnregister() = runTest {
+        val fallback = instantAt(day2, LocalTime.of(10, 0))
+        val f = buildFixture(
+            now = instantAt(day2, LocalTime.of(0, 36)),
+            initialState = SleepAlarmState(
+                status = AlarmStatus.ARMED,
+                targetDurationMinutes = 480,
+                fallbackInstant = fallback
+            )
+        )
+        val sleepStart = instantAt(day2, LocalTime.of(0, 18))
+
+        f.coordinator.onSleepDetected(sleepStart, deferUnregister = true)
+
+        val expectedWake = instantAt(day2, LocalTime.of(8, 18))
+        assertEquals(AlarmStatus.SLEEP_DETECTED, f.store.current.status)
+        assertEquals(sleepStart, f.store.current.sleepStartInstant)
+        assertEquals(expectedWake, f.store.current.finalWakeUpInstant)
+        assertEquals(listOf(expectedWake), f.scheduler.scheduled)
+        assertEquals(0, f.monitor.unregisterCalls)
+        assertEquals("ALARM_SET", f.store.diagnostics.first().eventType)
+        assertEquals(expectedWake.toEpochMilli(), f.store.diagnostics.first().stateChangeEpochMillis)
+    }
+
+    @Test
+    fun onSleepDetected_persistsAndSchedulesBeforeUnregisterEvenIfUnregisterFails() = runTest {
+        val fallback = instantAt(day2, LocalTime.of(10, 0))
+        val f = buildFixture(
+            now = instantAt(day2, LocalTime.of(0, 36)),
+            initialState = SleepAlarmState(
+                status = AlarmStatus.ARMED,
+                targetDurationMinutes = 480,
+                fallbackInstant = fallback
+            )
+        )
+        val callOrder = mutableListOf<String>()
+        f.monitor.onUnregister = {
+            callOrder.add("unregister")
+            assertEquals(AlarmStatus.SLEEP_DETECTED, f.store.current.status)
+            assertEquals(1, f.scheduler.scheduled.size)
+            throw RuntimeException("Simulated IPC failure")
+        }
+
+        val sleepStart = instantAt(day2, LocalTime.of(0, 18))
+        try {
+            f.coordinator.onSleepDetected(sleepStart)
+        } catch (_: RuntimeException) {
+        }
+
+        val expectedWake = instantAt(day2, LocalTime.of(8, 18))
+        assertEquals(listOf("unregister"), callOrder)
+        assertEquals(AlarmStatus.SLEEP_DETECTED, f.store.current.status)
+        assertEquals(expectedWake, f.store.current.finalWakeUpInstant)
+        assertEquals(listOf(expectedWake), f.scheduler.scheduled)
+        assertEquals("ALARM_SET", f.store.diagnostics.first().eventType)
+    }
+
+    @Test
+    fun armAlarm_doesNotDeadlockWhenSleepEventArrivesDuringRegistration() = runTest {
+        val f = buildFixture(
+            now = instantAt(day2, LocalTime.of(0, 17)),
+            initialState = SleepAlarmState(
+                targetDurationMinutes = 480,
+                fallbackHour = 10,
+                fallbackMinute = 0
+            )
+        )
+        val cachedSleepStart = instantAt(day2, LocalTime.of(0, 12))
+        f.monitor.onRegister = {
+            f.coordinator.onSleepDetected(cachedSleepStart, deferUnregister = true)
+        }
+
+        val result = f.coordinator.armAlarm()
+
+        val expectedWake = instantAt(day2, LocalTime.of(8, 12))
+        assertTrue(result.isSuccess)
+        assertEquals(AlarmStatus.SLEEP_DETECTED, f.store.current.status)
+        assertEquals(expectedWake, f.store.current.finalWakeUpInstant)
+        assertEquals(expectedWake, f.scheduler.scheduled.last())
+        assertEquals(1, f.monitor.unregisterCalls)
+        assertTrue(f.scheduler.sleepFlushes.isEmpty())
+        assertEquals("REGISTER_OK", f.store.diagnostics.first().eventType)
+        assertTrue(f.store.diagnostics.any { it.eventType == "ALARM_SET" })
+    }
+
+    @Test
     fun triggerManualFlush_callsFlushAndRecordsDiagnostic() = runTest {
         val f = buildFixture(now = instantAt(day1, LocalTime.of(22, 0)))
 
@@ -707,14 +793,18 @@ class SleepAlarmCoordinatorTest {
         var supported = true
         var supportedStates = listOf("USER_ACTIVITY_ASLEEP", "USER_ACTIVITY_PASSIVE")
         var registerMode = "with_hr"
+        var onRegister: (suspend () -> Unit)? = null
+        var onUnregister: (() -> Unit)? = null
 
         override suspend fun registerSleepListener(): Result<String> {
             registerCalls++
+            onRegister?.invoke()
             return Result.success(registerMode)
         }
 
         override suspend fun unregisterSleepListener() {
             unregisterCalls++
+            onUnregister?.invoke()
         }
 
         override suspend fun isSleepDetectionSupported(): Boolean = supported

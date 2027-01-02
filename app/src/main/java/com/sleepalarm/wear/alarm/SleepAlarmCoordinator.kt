@@ -22,121 +22,167 @@ class SleepAlarmCoordinator(
 ) {
     private val mutex = Mutex()
 
-    suspend fun armAlarm(): Result<Unit> = mutex.withLock {
-        val currentState = store.getCurrentState()
-        val fallbackInstant = calculator.calculateFallbackInstant(currentState.fallbackTime)
+    suspend fun armAlarm(): Result<Unit> {
+        val fallbackInstant = mutex.withLock {
+            val currentState = store.getCurrentState()
+            val fallback = calculator.calculateFallbackInstant(currentState.fallbackTime)
 
-        alarmScheduler.scheduleAlarm(fallbackInstant)
-        scheduleOrCancelPreAlarm(fallbackInstant)
-        scheduleOrCancelSmartWakeWindow(fallbackInstant, currentState.copy(isNapMode = false))
-        store.saveArmed(fallbackInstant)
-
-        val result = sleepMonitorManager.registerSleepListener()
-        recordRegistrationDiagnostic(result)
-        if (result.isSuccess) {
-            scheduleOrCancelSleepFlush(fallbackInstant, isNapMode = false)
-        } else {
-            alarmScheduler.cancelSleepFlush()
+            alarmScheduler.scheduleAlarm(fallback)
+            scheduleOrCancelPreAlarm(fallback)
+            scheduleOrCancelSmartWakeWindow(fallback, currentState.copy(isNapMode = false))
+            store.saveArmed(fallback)
+            surfaceUpdater.requestUpdate()
+            fallback
         }
-        surfaceUpdater.requestUpdate()
-        result.map { Unit }
+        return registerListenerAndScheduleFlush(fallbackInstant, isNapMode = false)
     }
 
     suspend fun armNap(
         napMinutes: Int,
         bufferMinutes: Int = SleepAlarmState.DEFAULT_NAP_BUFFER_MINUTES
-    ): Result<Unit> = mutex.withLock {
-        val fallbackInstant = calculator.calculateNapFallbackInstant(napMinutes, bufferMinutes)
-        alarmScheduler.scheduleAlarm(fallbackInstant)
-        scheduleOrCancelPreAlarm(fallbackInstant)
-        alarmScheduler.cancelSmartWakeWindow()
-        store.saveArmedNap(napMinutes, fallbackInstant)
-
-        val result = sleepMonitorManager.registerSleepListener()
-        recordRegistrationDiagnostic(result)
-        if (result.isSuccess) {
-            scheduleOrCancelSleepFlush(fallbackInstant, isNapMode = true)
-        } else {
-            alarmScheduler.cancelSleepFlush()
-        }
-        surfaceUpdater.requestUpdate()
-        result.map { Unit }
-    }
-
-    suspend fun onSleepDetected(sleepStart: Instant) = mutex.withLock {
-        val currentState = store.getCurrentState()
-        if (currentState.status != AlarmStatus.ARMED) {
-            return@withLock
-        }
-
-        val fallbackInstant = currentState.fallbackInstant
-            ?: calculator.calculateFallbackInstant(currentState.fallbackTime)
-        val calculation = calculator.calculateWakeUp(
-            sleepStart = sleepStart,
-            targetDuration = currentState.effectiveTargetDuration,
-            fallbackInstant = fallbackInstant
-        )
-
-        val now = clock.instant()
-        val detectionDelayMinutes = Duration.between(sleepStart, now)
-            .toMinutes()
-            .coerceAtLeast(0)
-            .toInt()
-
-        sleepMonitorManager.unregisterSleepListener()
-        alarmScheduler.cancelSleepFlush()
-        store.saveSleepDetected(
-            sleepStart = calculation.sleepStart,
-            finalWakeUp = calculation.finalWakeUp,
-            detectionDelayMinutes = detectionDelayMinutes
-        )
-
-        if (calculation.shouldTriggerImmediately) {
-            alarmScheduler.cancelPreAlarm()
+    ): Result<Unit> {
+        val fallbackInstant = mutex.withLock {
+            val fallback = calculator.calculateNapFallbackInstant(napMinutes, bufferMinutes)
+            alarmScheduler.scheduleAlarm(fallback)
+            scheduleOrCancelPreAlarm(fallback)
             alarmScheduler.cancelSmartWakeWindow()
-            alarmScheduler.triggerAlarmImmediately()
-        } else {
-            alarmScheduler.scheduleAlarm(calculation.finalWakeUp)
-            scheduleOrCancelPreAlarm(calculation.finalWakeUp)
-            scheduleOrCancelSmartWakeWindow(calculation.finalWakeUp, currentState)
+            store.saveArmedNap(napMinutes, fallback)
+            surfaceUpdater.requestUpdate()
+            fallback
         }
-        surfaceUpdater.requestUpdate()
+        return registerListenerAndScheduleFlush(fallbackInstant, isNapMode = true)
     }
 
-    suspend fun onPeriodicSleepFlush() = mutex.withLock {
-        val currentState = store.getCurrentState()
-        if (currentState.status != AlarmStatus.ARMED) {
-            alarmScheduler.cancelSleepFlush()
-            return@withLock
+    private suspend fun registerListenerAndScheduleFlush(
+        fallbackInstant: Instant,
+        isNapMode: Boolean
+    ): Result<Unit> {
+        // Never hold mutex across Health Services IPC: Health Services can deliver a cached
+        // ASLEEP callback before setPassiveListenerServiceAsync() completes, which would deadlock.
+        val result = sleepMonitorManager.registerSleepListener()
+        val shouldUnregisterAfter = mutex.withLock {
+            recordRegistrationDiagnostic(result)
+            val stillArmed = store.getCurrentState().status == AlarmStatus.ARMED
+            if (result.isSuccess && stillArmed) {
+                scheduleOrCancelSleepFlush(fallbackInstant, isNapMode = isNapMode)
+                false
+            } else {
+                alarmScheduler.cancelSleepFlush()
+                result.isSuccess && !stillArmed
+            }
         }
-
-        val flushResult = sleepMonitorManager.flushPassiveData()
-        store.recordSensorDiagnostic(
-            SensorDiagnosticEvent(
-                receivedAtEpochMillis = clock.instant().toEpochMilli(),
-                eventType = if (flushResult.isSuccess) "FLUSH_OK" else "FLUSH_ERR",
-                detail = flushResult.exceptionOrNull()?.message
-            )
-        )
-
-        val fallbackInstant = currentState.fallbackInstant
-        if (fallbackInstant != null) {
-            scheduleOrCancelSleepFlush(fallbackInstant, currentState.isNapMode)
+        if (shouldUnregisterAfter) {
+            sleepMonitorManager.unregisterSleepListener()
+        }
+        return if (result.isSuccess) {
+            Result.success(Unit)
         } else {
-            alarmScheduler.cancelSleepFlush()
+            Result.failure(result.exceptionOrNull() ?: IllegalStateException("Registration failed"))
         }
     }
 
-    suspend fun triggerManualFlush(): Result<Unit> = mutex.withLock {
-        val flushResult = sleepMonitorManager.flushPassiveData()
-        store.recordSensorDiagnostic(
-            SensorDiagnosticEvent(
-                receivedAtEpochMillis = clock.instant().toEpochMilli(),
-                eventType = if (flushResult.isSuccess) "MANUAL_FLUSH_OK" else "MANUAL_FLUSH_ERR",
-                detail = flushResult.exceptionOrNull()?.message
+    suspend fun onSleepDetected(
+        sleepStart: Instant,
+        deferUnregister: Boolean = false
+    ) {
+        val didTransition = mutex.withLock {
+            val currentState = store.getCurrentState()
+            if (currentState.status != AlarmStatus.ARMED) {
+                return@withLock false
+            }
+
+            val fallbackInstant = currentState.fallbackInstant
+                ?: calculator.calculateFallbackInstant(currentState.fallbackTime)
+            val calculation = calculator.calculateWakeUp(
+                sleepStart = sleepStart,
+                targetDuration = currentState.effectiveTargetDuration,
+                fallbackInstant = fallbackInstant
             )
-        )
-        flushResult
+
+            val now = clock.instant()
+            val detectionDelayMinutes = Duration.between(sleepStart, now)
+                .toMinutes()
+                .coerceAtLeast(0)
+                .toInt()
+
+            // Persist and reschedule FIRST (100% local, zero Health Services IPC) so a slow or
+            // deadlocked PassiveListenerService unregister can never prevent the alarm from updating.
+            alarmScheduler.cancelSleepFlush()
+            store.saveSleepDetected(
+                sleepStart = calculation.sleepStart,
+                finalWakeUp = calculation.finalWakeUp,
+                detectionDelayMinutes = detectionDelayMinutes
+            )
+
+            if (calculation.shouldTriggerImmediately) {
+                alarmScheduler.cancelPreAlarm()
+                alarmScheduler.cancelSmartWakeWindow()
+                alarmScheduler.triggerAlarmImmediately()
+            } else {
+                alarmScheduler.scheduleAlarm(calculation.finalWakeUp)
+                scheduleOrCancelPreAlarm(calculation.finalWakeUp)
+                scheduleOrCancelSmartWakeWindow(calculation.finalWakeUp, currentState)
+            }
+            store.recordSensorDiagnostic(
+                SensorDiagnosticEvent(
+                    receivedAtEpochMillis = now.toEpochMilli(),
+                    eventType = "ALARM_SET",
+                    stateChangeEpochMillis = calculation.finalWakeUp.toEpochMilli(),
+                    detail = if (calculation.isCappedByFallback) "capped_by_limit" else null
+                )
+            )
+            surfaceUpdater.requestUpdate()
+            true
+        }
+
+        if (didTransition && !deferUnregister) {
+            sleepMonitorManager.unregisterSleepListener()
+        }
+    }
+
+    suspend fun onPeriodicSleepFlush() {
+        val armed = mutex.withLock {
+            val currentState = store.getCurrentState()
+            if (currentState.status != AlarmStatus.ARMED) {
+                alarmScheduler.cancelSleepFlush()
+                return@withLock false
+            }
+            true
+        }
+        if (!armed) return
+
+        val flushResult = sleepMonitorManager.flushPassiveData()
+        mutex.withLock {
+            val currentState = store.getCurrentState()
+            store.recordSensorDiagnostic(
+                SensorDiagnosticEvent(
+                    receivedAtEpochMillis = clock.instant().toEpochMilli(),
+                    eventType = if (flushResult.isSuccess) "FLUSH_OK" else "FLUSH_ERR",
+                    detail = flushResult.exceptionOrNull()?.message
+                )
+            )
+
+            val fallbackInstant = currentState.fallbackInstant
+            if (currentState.status == AlarmStatus.ARMED && fallbackInstant != null) {
+                scheduleOrCancelSleepFlush(fallbackInstant, currentState.isNapMode)
+            } else {
+                alarmScheduler.cancelSleepFlush()
+            }
+        }
+    }
+
+    suspend fun triggerManualFlush(): Result<Unit> {
+        val flushResult = sleepMonitorManager.flushPassiveData()
+        mutex.withLock {
+            store.recordSensorDiagnostic(
+                SensorDiagnosticEvent(
+                    receivedAtEpochMillis = clock.instant().toEpochMilli(),
+                    eventType = if (flushResult.isSuccess) "MANUAL_FLUSH_OK" else "MANUAL_FLUSH_ERR",
+                    detail = flushResult.exceptionOrNull()?.message
+                )
+            )
+        }
+        return flushResult
     }
 
     suspend fun onSmartWakeTriggered() = mutex.withLock {
@@ -147,49 +193,53 @@ class SleepAlarmCoordinator(
         alarmScheduler.triggerAlarmImmediately()
     }
 
-    suspend fun cancelAlarm() = mutex.withLock {
-        alarmScheduler.cancelAlarm()
-        alarmScheduler.cancelPreAlarm()
-        alarmScheduler.cancelSmartWakeWindow()
-        alarmScheduler.cancelSleepFlush()
+    suspend fun cancelAlarm() {
+        mutex.withLock {
+            alarmScheduler.cancelAlarm()
+            alarmScheduler.cancelPreAlarm()
+            alarmScheduler.cancelSmartWakeWindow()
+            alarmScheduler.cancelSleepFlush()
+            store.resetToIdle()
+            surfaceUpdater.requestUpdate()
+        }
         sleepMonitorManager.unregisterSleepListener()
-        store.resetToIdle()
-        surfaceUpdater.requestUpdate()
     }
 
-    suspend fun dismissRingingAlarm() = mutex.withLock {
+    suspend fun dismissRingingAlarm() {
         finishActiveAlarmSession()
     }
 
-    suspend fun onAlarmAutoSilenced() = mutex.withLock {
+    suspend fun onAlarmAutoSilenced() {
         finishActiveAlarmSession()
     }
 
     private suspend fun finishActiveAlarmSession() {
-        val currentState = store.getCurrentState()
-        if (currentState.status != AlarmStatus.IDLE) {
-            val now = clock.instant()
-            val sleepStart = currentState.sleepStartInstant
-            val sleptMinutes = calculator.calculateSleptDuration(sleepStart, now)
-                ?.toMinutes()
-                ?.toInt()
-            store.recordSleepSession(
-                SleepHistoryEntry(
-                    sleepStartEpochMillis = sleepStart?.toEpochMilli(),
-                    wakeUpEpochMillis = now.toEpochMilli(),
-                    sleptMinutes = sleptMinutes,
-                    wasFallback = sleepStart == null,
-                    detectionDelayMinutes = currentState.sleepDetectionDelayMinutes
+        mutex.withLock {
+            val currentState = store.getCurrentState()
+            if (currentState.status != AlarmStatus.IDLE) {
+                val now = clock.instant()
+                val sleepStart = currentState.sleepStartInstant
+                val sleptMinutes = calculator.calculateSleptDuration(sleepStart, now)
+                    ?.toMinutes()
+                    ?.toInt()
+                store.recordSleepSession(
+                    SleepHistoryEntry(
+                        sleepStartEpochMillis = sleepStart?.toEpochMilli(),
+                        wakeUpEpochMillis = now.toEpochMilli(),
+                        sleptMinutes = sleptMinutes,
+                        wasFallback = sleepStart == null,
+                        detectionDelayMinutes = currentState.sleepDetectionDelayMinutes
+                    )
                 )
-            )
+            }
+            alarmScheduler.cancelAlarm()
+            alarmScheduler.cancelPreAlarm()
+            alarmScheduler.cancelSmartWakeWindow()
+            alarmScheduler.cancelSleepFlush()
+            store.resetToIdle()
+            surfaceUpdater.requestUpdate()
         }
-        alarmScheduler.cancelAlarm()
-        alarmScheduler.cancelPreAlarm()
-        alarmScheduler.cancelSmartWakeWindow()
-        alarmScheduler.cancelSleepFlush()
         sleepMonitorManager.unregisterSleepListener()
-        store.resetToIdle()
-        surfaceUpdater.requestUpdate()
     }
 
     suspend fun snoozeRingingAlarm(duration: Duration? = null) = mutex.withLock {
@@ -275,66 +325,80 @@ class SleepAlarmCoordinator(
         }
     }
 
-    suspend fun restoreAfterBoot() = mutex.withLock {
-        val currentState = store.getCurrentState()
-        val now = clock.instant()
+    suspend fun restoreAfterBoot() {
+        var registerRequest: Pair<Instant, Boolean>? = null
+        var shouldUnregister = false
 
-        when (currentState.status) {
-            AlarmStatus.IDLE -> Unit
+        mutex.withLock {
+            val currentState = store.getCurrentState()
+            val now = clock.instant()
 
-            AlarmStatus.ARMED -> {
-                val fallbackInstant = currentState.fallbackInstant
-                if (fallbackInstant == null) {
-                    alarmScheduler.cancelPreAlarm()
-                    alarmScheduler.cancelSmartWakeWindow()
-                    alarmScheduler.cancelSleepFlush()
-                    store.resetToIdle()
-                } else if (!fallbackInstant.isAfter(now)) {
-                    handleExpiredOnBoot(fallbackInstant, now)
-                } else {
-                    alarmScheduler.scheduleAlarm(fallbackInstant)
-                    scheduleOrCancelPreAlarm(fallbackInstant)
-                    scheduleOrCancelSmartWakeWindow(fallbackInstant, currentState)
-                    val registerResult = sleepMonitorManager.registerSleepListener()
-                    recordRegistrationDiagnostic(registerResult)
-                    if (registerResult.isSuccess) {
-                        scheduleOrCancelSleepFlush(fallbackInstant, currentState.isNapMode)
-                    } else {
+            when (currentState.status) {
+                AlarmStatus.IDLE -> Unit
+
+                AlarmStatus.ARMED -> {
+                    val fallbackInstant = currentState.fallbackInstant
+                    if (fallbackInstant == null) {
+                        alarmScheduler.cancelPreAlarm()
+                        alarmScheduler.cancelSmartWakeWindow()
                         alarmScheduler.cancelSleepFlush()
+                        store.resetToIdle()
+                    } else if (!fallbackInstant.isAfter(now)) {
+                        handleExpiredOnBoot(fallbackInstant, now)
+                        shouldUnregister = true
+                    } else {
+                        alarmScheduler.scheduleAlarm(fallbackInstant)
+                        scheduleOrCancelPreAlarm(fallbackInstant)
+                        scheduleOrCancelSmartWakeWindow(fallbackInstant, currentState)
+                        registerRequest = fallbackInstant to currentState.isNapMode
                     }
+                    surfaceUpdater.requestUpdate()
                 }
-                surfaceUpdater.requestUpdate()
+
+                AlarmStatus.SLEEP_DETECTED -> {
+                    val finalWakeUp = currentState.finalWakeUpInstant
+                    alarmScheduler.cancelSleepFlush()
+                    if (finalWakeUp == null) {
+                        alarmScheduler.cancelPreAlarm()
+                        alarmScheduler.cancelSmartWakeWindow()
+                        store.resetToIdle()
+                    } else if (!finalWakeUp.isAfter(now)) {
+                        handleExpiredOnBoot(finalWakeUp, now)
+                        shouldUnregister = true
+                    } else {
+                        alarmScheduler.scheduleAlarm(finalWakeUp)
+                        scheduleOrCancelPreAlarm(finalWakeUp)
+                        scheduleOrCancelSmartWakeWindow(finalWakeUp, currentState)
+                    }
+                    surfaceUpdater.requestUpdate()
+                }
             }
 
-            AlarmStatus.SLEEP_DETECTED -> {
-                val finalWakeUp = currentState.finalWakeUpInstant
-                alarmScheduler.cancelSleepFlush()
-                if (finalWakeUp == null) {
-                    alarmScheduler.cancelPreAlarm()
-                    alarmScheduler.cancelSmartWakeWindow()
-                    store.resetToIdle()
-                } else if (!finalWakeUp.isAfter(now)) {
-                    handleExpiredOnBoot(finalWakeUp, now)
-                } else {
-                    alarmScheduler.scheduleAlarm(finalWakeUp)
-                    scheduleOrCancelPreAlarm(finalWakeUp)
-                    scheduleOrCancelSmartWakeWindow(finalWakeUp, currentState)
-                }
-                surfaceUpdater.requestUpdate()
-            }
+            scheduleNextBedtimeReminderInternal()
         }
 
-        scheduleNextBedtimeReminderInternal()
+        val pendingRegister = registerRequest
+        if (pendingRegister != null) {
+            @Suppress("UNUSED_VARIABLE")
+            val ignored = registerListenerAndScheduleFlush(
+                fallbackInstant = pendingRegister.first,
+                isNapMode = pendingRegister.second
+            )
+        } else if (shouldUnregister) {
+            sleepMonitorManager.unregisterSleepListener()
+        }
     }
 
     private suspend fun handleExpiredOnBoot(expiredTarget: Instant, now: Instant) {
         alarmScheduler.cancelPreAlarm()
         alarmScheduler.cancelSmartWakeWindow()
         alarmScheduler.cancelSleepFlush()
-        sleepMonitorManager.unregisterSleepListener()
         if (Duration.between(expiredTarget, now) <= MAX_BOOT_TRIGGER_DELAY) {
-            runCatching { alarmScheduler.triggerAlarmImmediately() }
-                .onFailure { alarmScheduler.scheduleAlarm(now.plusSeconds(2)) }
+            try {
+                alarmScheduler.triggerAlarmImmediately()
+            } catch (_: Exception) {
+                alarmScheduler.scheduleAlarm(now.plusSeconds(2))
+            }
         } else {
             alarmScheduler.cancelAlarm()
             store.resetToIdle()
